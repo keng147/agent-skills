@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Ads formatVersion="3" target="Avito.ru">
+  <Ad>
+    <Id>AV-1001</Id>
+    <Category>Мебель и интерьер</Category>
+    <Title>Диван угловой тканевый серый</Title>
+    <Description>Новый угловой диван с механизмом дельфин и ящиком для белья. Доставка по городу в день заказа.</Description>
+    <Price>34900</Price>
+    <Address>Москва, ул. Примерная, 10</Address>
+    <Images>
+      <Image url="https://cdn.example.ru/avito/sofa-1001-a.jpg"/>
+      <Image url="https://cdn.example.ru/avito/sofa-1001-b.jpg"/>
+    </Images>
+  </Ad>
+  <Ad>
+    <Id>AV-1002</Id>
+    <Category>Мебель и интерьер</Category>
+    <Title>Очень длинный заголовок дивана трансформера еврокнижка со спальным местом в Москве недорого</Title>
+    <Description>Отличный диван от фабрики. Звоните напрямую +7 (999) 123-45-67 или смотрите каталог https://mebel-primer.ru/catalog</Description>
+    <Price>28500</Price>
+    <Address>Москва, ул. Примерная, 12</Address>
+    <Images>
+      <Image url="https://cdn.example.ru/avito/sofa-1002.jpg"/>
+    </Images>
+  </Ad>
+  <Ad>
+    <Id>AV-1001</Id>
+    <Category>Мебель и интерьер</Category>
+    <Title>Диван угловой тканевый серый</Title>
+    <Description>Повторное объявление того же дивана с тем же адресом — риск блокировки за дубль.</Description>
+    <Price>34900</Price>
+    <Address>Москва, ул. Примерная, 10</Address>
+    <Images>
+      <Image url="https://cdn.example.ru/avito/sofa-1001-a.jpg"/>
+    </Images>
+  </Ad>
+  <Ad>
+    <Id>AV-1004</Id>
+    <Category>Мебель и интерьер</Category>
+    <Title>Кресло офисное эргономичное</Title>
+    <Description>Удобное кресло с сетчатой спинкой. Пишите в канал t.me/mebel_primer_channel</Description>
+    <Price>0</Price>
+    <Address>Санкт-Петербург, пр. Невский, 50</Address>
+    <Images/>
+  </Ad>
+  <Ad>
+    <Id>AV-1005</Id>
+    <Category></Category>
+    <Title>Стол письменный дуб сонома</Title>
+    <Description></Description>
+    <Price>8900</Price>
+    <Address>Казань, ул. Баумана, 15</Address>
+    <Images>
+      <Image url="https://cdn.example.ru/avito/desk-1005.jpg"/>
+    </Images>
+  </Ad>
+</Ads>
