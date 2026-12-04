@@ -1,0 +1,71 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Sort",
+      "Startup Cost": 18420.50,
+      "Total Cost": 19120.75,
+      "Plan Rows": 250,
+      "Plan Width": 128,
+      "Actual Startup Time": 812.40,
+      "Actual Total Time": 945.80,
+      "Actual Rows": 48000,
+      "Actual Loops": 1,
+      "Sort Key": ["o.created_at DESC"],
+      "Sort Method": "external merge",
+      "Sort Space Used": 16384,
+      "Sort Space Type": "Disk",
+      "Temp Read Blocks": 2048,
+      "Temp Written Blocks": 2052,
+      "Plans": [
+        {
+          "Node Type": "Nested Loop",
+          "Parent Relationship": "Outer",
+          "Join Type": "Inner",
+          "Startup Cost": 0.00,
+          "Total Cost": 16200.00,
+          "Plan Rows": 250,
+          "Plan Width": 128,
+          "Actual Startup Time": 0.45,
+          "Actual Total Time": 690.10,
+          "Actual Rows": 48000,
+          "Actual Loops": 1,
+          "Plans": [
+            {
+              "Node Type": "Seq Scan",
+              "Parent Relationship": "Outer",
+              "Relation Name": "orders_archive",
+              "Alias": "o",
+              "Startup Cost": 0.00,
+              "Total Cost": 4500.00,
+              "Plan Rows": 120,
+              "Plan Width": 96,
+              "Actual Startup Time": 0.12,
+              "Actual Total Time": 145.30,
+              "Actual Rows": 24000,
+              "Actual Loops": 1,
+              "Filter": "(lower(customer_email) = 'demo@example.test')",
+              "Rows Removed by Filter": 96000
+            },
+            {
+              "Node Type": "Index Scan",
+              "Parent Relationship": "Inner",
+              "Relation Name": "order_items",
+              "Alias": "oi",
+              "Index Name": "idx_order_items_order_id",
+              "Startup Cost": 0.43,
+              "Total Cost": 0.85,
+              "Plan Rows": 2,
+              "Plan Width": 32,
+              "Actual Startup Time": 0.01,
+              "Actual Total Time": 0.02,
+              "Actual Rows": 2,
+              "Actual Loops": 24000
+            }
+          ]
+        }
+      ]
+    },
+    "Planning Time": 1.85,
+    "Execution Time": 952.10
+  }
+]
