@@ -21,7 +21,7 @@ python scripts/audit_direct.py ^
   --min-waste-spend 500 ^
   --target-cpa 1500 ^
   --out-dir out_example ^
-  --XLSX
+  --xlsx
 ```
 
 На выходе в `out_example/` формируются `direct_audit.md`, `direct_audit.json`, `direct_audit.csv` и (при `--xlsx`) `direct_audit.xlsx`.
