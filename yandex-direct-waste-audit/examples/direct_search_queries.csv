@@ -1,0 +1,12 @@
+Статистика по поисковым запросам (синтетический пример)
+Период: 01.03.2026 - 31.03.2026;Валюта: RUB
+Кампания;Поисковый запрос;Показы;Клики;Расход (руб.);Конверсии;URL
+Поиск_Окна_Москва;пластиковые окна купить москва;1200;95;4200,00;6;https://okna-primer.ru/catalog?utm_source=yandex&utm_medium=cpc&utm_campaign=search_msk
+Поиск_Окна_Москва;окна пвх своими руками инструкция бесплатно;840;42;1850,50;0;https://okna-primer.ru/catalog?utm_source=yandex&utm_medium=cpc&utm_campaign=search_msk
+Поиск_Окна_Москва;ремонт окон реферат скачать;410;19;780,00;0;https://okna-primer.ru/catalog?utm_source=yandex&utm_medium=cpc&utm_campaign=search_msk
+Поиск_Окна_Москва;остекление балкона под ключ цена;650;40;4200,00;2;https://okna-primer.ru/balcony?utm_source=yandex&utm_medium=cpc&utm_campaign=search_msk
+Поиск_Окна_Москва;купить окна недорого;300;12;320,00;0;https://okna-primer.ru/sale?utm_source=yandex&utm_medium=cpc
+РСЯ_Окна_Область;пластиковые окна купить москва;950;31;1400,00;1;https://okna-primer.ru/catalog?utm_source=yandex&utm_medium=cpc&utm_campaign=rsya_mo
+РСЯ_Окна_Область;б у пластиковые окна авито даром;620;28;920,00;0;https://okna-primer.ru/catalog
+РСЯ_Окна_Область;установка окон москва прайс;510;24;1100,00;2;https://okna-primer.ru/price?utm_source=yandex&utm_medium=cpc&utm_campaign=rsya_mo
+Итого;;5480;291;14770,50;11;
