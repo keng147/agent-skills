@@ -1,7 +1,7 @@
 ---
 name: avito-autoload-feed-audit
 description: "Детерминированный аудит фидов Автозагрузки Авито (XML formatVersion=3, CSV, XLSX) до публикации: проверяет обязательные поля (Id, Category, Title <= 50 символов, Description, положительный Price), дубли Id, риск блокировки за дубли Title+Address, запрещённые телефоны и внешние ссылки в описании, а также отсутствие изображений."
-version: 1.0.0
+version: 1.1.0
 license: MIT
 compatibility: "Python 3.10+ (stdlib для XML/CSV/JSON/Markdown; openpyxl опционально для .xlsx)"
 ---
@@ -23,11 +23,13 @@ compatibility: "Python 3.10+ (stdlib для XML/CSV/JSON/Markdown; openpyxl оп
    python scripts/audit_avito_feed.py --feed "<фид_Авито>" --out-dir "<папка_отчёта>"
    ```
    Дополнительные флаги:
-   - `--max-title-len 50` — лимит длины `Title` (по умолчанию `50` символов по правилам Авито)
-   - `--strict` — вернуть код выхода `2`, если найдены ошибки валидации или нарушения правил модерации.
+   - `--max-title-len 50`: лимит длины `Title` (по умолчанию `50` символов по правилам Авито)
+   - `--as-of-date YYYY-MM-DD`: дата проверки просроченных `<DateEnd>` (ошибка `3007`, по умолчанию сегодня)
+   - `--avito-xml-check`: опциональный второй шаг прогона XML через публичный чекер схемы Авито (требует сеть; по умолчанию выключено)
+   - `--strict`: вернуть код выхода `2`, если найдены ошибки валидации, пустой фид (`empty_feed_306`) или нарушения правил модерации.
 3. Прочитайте `avito_feed_audit.md` и `avito_feed_audit.json` и отчитайтесь строго по фактам из отчёта:
    - общее число объявлений, доля валидных и число объявлений с ошибками;
-   - сводка по типам нарушений (`missing_required`, `title_too_long`, `invalid_price`, `duplicate_id`, `duplicate_title_address`, `prohibited_phone_in_description`, `prohibited_url_in_description`, `missing_images`);
+   - сводка по типам нарушений (`empty_feed_306`, `expired_date_end_3007`, `invalid_date_range`, `missing_id`, `title_too_long`, `invalid_price`, `duplicate_id`, `duplicate_title_address`, `prohibited_phone_in_description`, `prohibited_url_in_description`, `missing_images`);
    - список конкретных `Id` объявлений, требующих исправления перед загрузкой.
 
 ## Коды выхода CLI
