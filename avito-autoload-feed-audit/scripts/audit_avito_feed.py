@@ -10,9 +10,11 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from urllib import request as urllib_request
 
 try:
     import openpyxl  # type: ignore
@@ -41,6 +43,8 @@ COL_ALIASES: dict[str, tuple[str, ...]] = {
     "price": ("price", "цена", "стоимость"),
     "address": ("address", "адрес", "город"),
     "images": ("images", "imageurls", "image_urls", "фото", "изображения", "ссылки на фото"),
+    "date_begin": ("datebegin", "date_begin", "дата начала", "начало публикации"),
+    "date_end": ("dateend", "date_end", "дата окончания", "окончание публикации"),
 }
 
 
@@ -54,6 +58,21 @@ class AdItem:
     price_raw: str
     address: str
     images: list[str] = field(default_factory=list)
+    date_begin: str = ""
+    date_end: str = ""
+
+
+def parse_feed_date(raw: str) -> date | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    head = text[:10]
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y", "%Y/%m/%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(head, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 def q2(value: Decimal) -> Decimal:
@@ -146,6 +165,8 @@ def load_xml_feed(path: Path) -> tuple[list[AdItem], dict[str, Any]]:
                 price_raw=fields.get("price", ""),
                 address=fields.get("address", ""),
                 images=images,
+                date_begin=fields.get("datebegin", ""),
+                date_end=fields.get("dateend", ""),
             )
         )
 
@@ -229,6 +250,8 @@ def load_tabular_feed(path: Path) -> tuple[list[AdItem], dict[str, Any]]:
                 price_raw=str(rec.get(col_map.get("price", ""), "") or "").strip(),
                 address=str(rec.get(col_map.get("address", ""), "") or "").strip(),
                 images=images,
+                date_begin=str(rec.get(col_map.get("date_begin", ""), "") or "").strip(),
+                date_end=str(rec.get(col_map.get("date_end", ""), "") or "").strip(),
             )
         )
 
@@ -249,7 +272,12 @@ def load_feed(path: Path) -> tuple[list[AdItem], dict[str, Any]]:
     return load_tabular_feed(path)
 
 
-def audit_ads(ads: list[AdItem], max_title_len: int = 50) -> dict[str, Any]:
+def audit_ads(
+    ads: list[AdItem],
+    max_title_len: int = 50,
+    reference_date: date | None = None,
+) -> dict[str, Any]:
+    ref_date = reference_date or date.today()
     id_counts = Counter(ad.ad_id for ad in ads if ad.ad_id)
     title_addr_groups: dict[tuple[str, str], list[str]] = defaultdict(list)
     for ad in ads:
@@ -261,6 +289,14 @@ def audit_ads(ads: list[AdItem], max_title_len: int = 50) -> dict[str, Any]:
     duplicate_title_address_keys = {k for k, ids in title_addr_groups.items() if len(ids) > 1}
 
     issue_counter: Counter[str] = Counter()
+    feed_issues: list[dict[str, str]] = []
+    if not ads:
+        feed_issues.append({
+            "code": "empty_feed_306",
+            "detail": "Фид не содержит ни одного объявления (<Ad>): Авито отклонит выгрузку с кодом 306",
+        })
+        issue_counter["empty_feed_306"] += 1
+
     results_rows: list[dict[str, Any]] = []
     invalid_ads_count = 0
 
@@ -317,6 +353,30 @@ def audit_ads(ads: list[AdItem], max_title_len: int = 50) -> dict[str, Any]:
                     "detail": f"Риск спам-дубля Title+Address (совпадает с {', '.join(title_addr_groups[ta_key])})",
                 })
 
+        parsed_begin = parse_feed_date(ad.date_begin) if ad.date_begin else None
+        parsed_end = parse_feed_date(ad.date_end) if ad.date_end else None
+        if ad.date_begin and parsed_begin is None:
+            issues.append({
+                "code": "invalid_date_begin",
+                "detail": f"Некорректный формат DateBegin: {ad.date_begin!r}",
+            })
+        if ad.date_end:
+            if parsed_end is None:
+                issues.append({
+                    "code": "invalid_date_end",
+                    "detail": f"Некорректный формат DateEnd: {ad.date_end!r}",
+                })
+            elif parsed_end < ref_date:
+                issues.append({
+                    "code": "expired_date_end_3007",
+                    "detail": f"Истёкший DateEnd ({ad.date_end} < {ref_date.isoformat()}): риск ошибки 3007 в Автозагрузке Авито",
+                })
+        if parsed_begin is not None and parsed_end is not None and parsed_begin > parsed_end:
+            issues.append({
+                "code": "invalid_date_range",
+                "detail": f"DateBegin ({ad.date_begin}) позже DateEnd ({ad.date_end})",
+            })
+
         for iss in issues:
             issue_counter[iss["code"]] += 1
 
@@ -342,16 +402,21 @@ def audit_ads(ads: list[AdItem], max_title_len: int = 50) -> dict[str, Any]:
     total_ads = len(ads)
     valid_ads = total_ads - invalid_ads_count
     return {
-        "parameters": {"max_title_len": max_title_len},
+        "parameters": {
+            "max_title_len": max_title_len,
+            "as_of_date": ref_date.isoformat(),
+        },
         "summary": {
             "total_ads": total_ads,
             "valid_ads": valid_ads,
             "invalid_ads": invalid_ads_count,
+            "feed_issues_count": len(feed_issues),
             "total_issues": sum(issue_counter.values()),
             "duplicate_id_count": len(duplicate_ids),
             "duplicate_title_address_groups": len(duplicate_title_address_keys),
             "issues_by_code": dict(sorted(issue_counter.items())),
         },
+        "feed_issues": feed_issues,
         "duplicate_ids": duplicate_ids,
         "duplicate_title_address": [
             {"title": k[0], "address": k[1], "ad_ids": title_addr_groups[k]}
@@ -390,20 +455,27 @@ def render_markdown(result: dict[str, Any]) -> str:
     lines = [
         "# Аудит фида Автозагрузки Авито",
         "",
-        f"- **Всего объявлений:** `{s['total_ads']}`",
+        f"- **Всего объявлений:** `{s['total_ads']}` (дата проверки дат: `{result['parameters'].get('as_of_date', '')}`)",
         f"- **Валидных:** `{s['valid_ads']}` | **С ошибками:** `{s['invalid_ads']}` | **Всего нарушений:** `{s['total_issues']}`",
         f"- **Лимит длины заголовка:** `{result['parameters']['max_title_len']}` символов",
         "",
+    ]
+    if result.get("feed_issues"):
+        lines.append("> **КРИТИЧНАЯ ОШИБКА ФИДА:**")
+        for fi in result["feed_issues"]:
+            lines.append(f"> - `{fi['code']}`: {fi['detail']}")
+        lines.append("")
+    lines.extend([
         "## Сводка по типам ошибок",
         "",
-    ]
+    ])
     if s["issues_by_code"]:
         lines.append("| Код нарушения | Количество |")
         lines.append("|---|---:|")
         for code, cnt in s["issues_by_code"].items():
             lines.append(f"| `{code}` | {cnt} |")
     else:
-        lines.append("_Нарушений не обнаружено — фид готов к загрузке._")
+        lines.append("_Нарушений не обнаружено: фид готов к загрузке._")
 
     bad_ads = [a for a in result["ads"] if a["status"] == "error"]
     lines.extend(["", "## Проблемные объявления", ""])
@@ -413,12 +485,25 @@ def render_markdown(result: dict[str, Any]) -> str:
         for a in bad_ads:
             details = "; ".join(f"`{i['code']}`: {i['detail']}" for i in a["issues"])
             lines.append(
-                f"| {a['index']} | {a['id'] or '—'} | {a['title'] or '—'} | {a['price'] or a['price_raw'] or '—'} | {a['images_count']} | {details} |"
+                f"| {a['index']} | {a['id'] or '-'} | {a['title'] or '-'} | {a['price'] or a['price_raw'] or '-'} | {a['images_count']} | {details} |"
             )
     else:
         lines.append("_Проблемных объявлений нет._")
     lines.append("")
     return "\n".join(lines)
+
+
+def run_avito_online_check(feed_path: Path, checker_url: str) -> dict[str, Any]:
+    raw_xml = feed_path.read_bytes()
+    req = urllib_request.Request(
+        checker_url,
+        data=raw_xml,
+        headers={"Content-Type": "application/xml; charset=utf-8"},
+        method="POST",
+    )
+    with urllib_request.urlopen(req, timeout=20) as resp:
+        body = resp.read().decode("utf-8", errors="replace")
+        return {"status_code": resp.status, "response_preview": body[:1000]}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -428,6 +513,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--feed", required=True, help="Путь к фиду Авито (.xml, .csv или .xlsx)")
     parser.add_argument("--out-dir", default=".", help="Каталог для сохранения отчётов")
     parser.add_argument("--max-title-len", type=int, default=50, help="Максимальная длина Title (по умолчанию 50)")
+    parser.add_argument(
+        "--as-of-date",
+        default=None,
+        help="Дата проверки просроченных DateEnd в формате YYYY-MM-DD (по умолчанию сегодня)",
+    )
+    parser.add_argument(
+        "--avito-xml-check",
+        action="store_true",
+        help="Опционально отправить XML вторым шагом в публичный чекер схемы Авито (требует сеть)",
+    )
+    parser.add_argument(
+        "--avito-checker-url",
+        default="https://www.avito.ru/autoload/xml_checker",
+        help="URL публичного XML-чекера Авито для флага --avito-xml-check",
+    )
     parser.add_argument("--strict", action="store_true", help="Вернуть код 2, если найдены нарушения")
     return parser
 
@@ -436,9 +536,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        ads, meta = load_feed(Path(args.feed))
-        result = audit_ads(ads, max_title_len=args.max_title_len)
+        ref_date = parse_feed_date(args.as_of_date) if args.as_of_date else date.today()
+        if args.as_of_date and ref_date is None:
+            raise ValueError(f"Некорректный формат --as-of-date: {args.as_of_date!r} (ожидается YYYY-MM-DD)")
+        feed_path = Path(args.feed)
+        ads, meta = load_feed(feed_path)
+        result = audit_ads(ads, max_title_len=args.max_title_len, reference_date=ref_date)
         result["meta"] = meta
+        if args.avito_xml_check and feed_path.suffix.casefold() == ".xml":
+            try:
+                result["online_check"] = run_avito_online_check(feed_path, args.avito_checker_url)
+            except Exception as exc:
+                result["online_check"] = {"error": str(exc)}
 
         out_dir = Path(args.out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -451,7 +560,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 1
 
-    if args.strict and result["summary"]["invalid_ads"] > 0:
+    if args.strict and result["summary"]["total_issues"] > 0:
         return 2
     return 0
 
