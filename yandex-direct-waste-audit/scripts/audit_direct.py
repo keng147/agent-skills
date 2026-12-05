@@ -56,6 +56,14 @@ STOP_TOKENS = {
     "и", "или", "но", "а", "не", "ни", "как", "что", "где", "под", "над", "без", "про", "через",
     "the", "and", "for", "with", "from", "to", "in", "on", "of", "at", "by",
 }
+INFO_WASTE_MARKERS = {
+    "бесплатно", "бесплатный", "бесплатная", "бесплатные", "даром", "халява",
+    "реферат", "рефераты", "курсовая", "диплом", "шпаргалка", "википедия",
+    "скачать", "торрент", "инструкция", "инструкции", "чертеж", "чертёж", "схема",
+    "своими", "руками", "самостоятельно", "самому", "форум", "отзывы", "отзыв",
+    "авито", "юла", "вакансия", "вакансии", "работа", "зарплата", "резюме",
+    "фото", "картинки", "видео", "образец", "пример", "бу",
+}
 
 
 @dataclass
@@ -286,9 +294,34 @@ def inspect_utm(url: str) -> list[str]:
     return issues
 
 
+def load_seed_phrases(spec: str | None) -> list[str]:
+    if not spec or not spec.strip():
+        return []
+    candidate_path = Path(spec.strip())
+    if candidate_path.exists() and candidate_path.is_file():
+        raw_bytes = candidate_path.read_bytes()
+        text = None
+        for enc in ENCODINGS:
+            try:
+                text = raw_bytes.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        if text is None:
+            raise ValueError(f"Не удалось декодировать файл эталонных фраз: {candidate_path}")
+        phrases = []
+        for line in text.splitlines():
+            clean = line.strip().strip(";").strip()
+            if clean and not clean.startswith("#"):
+                phrases.append(clean)
+        return phrases
+    return [p.strip() for p in re.split(r"[;,\n]+", spec) if p.strip()]
+
+
 def extract_negative_keywords(
     waste_queries: list[dict[str, Any]],
     converting_queries: list[str],
+    seed_phrases: list[str] | None = None,
 ) -> dict[str, list[str]]:
     converting_tokens: set[str] = set()
     for q in converting_queries:
@@ -296,9 +329,19 @@ def extract_negative_keywords(
             if len(tok) > 2:
                 converting_tokens.add(tok)
 
+    seed_tokens: set[str] = set()
+    for q in seed_phrases or []:
+        for tok in re.findall(r"[а-яёa-z0-9-]+", q.casefold()):
+            if len(tok) > 2 and tok not in STOP_TOKENS:
+                seed_tokens.add(tok)
+
+    protected_tokens = converting_tokens | seed_tokens
+
     negative_phrases: list[str] = []
     seen_phrases: set[str] = set()
-    token_spend: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    safe_token_spend: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    review_token_spend: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    protected_by_seeds: set[str] = set()
 
     for item in waste_queries:
         norm_q = normalize_query(item["query"])
@@ -309,17 +352,28 @@ def extract_negative_keywords(
         for tok in set(re.findall(r"[а-яёa-z0-9-]+", norm_q)):
             if len(tok) <= 2 or tok.isdigit() or tok in STOP_TOKENS:
                 continue
-            if tok not in converting_tokens:
-                token_spend[tok] += spend
+            if tok in seed_tokens and tok not in converting_tokens:
+                protected_by_seeds.add(tok)
+            if tok in protected_tokens:
+                continue
+            if tok in INFO_WASTE_MARKERS:
+                safe_token_spend[tok] += spend
+            else:
+                review_token_spend[tok] += spend
 
     safe_negative_words = [
-        tok for tok, _ in sorted(token_spend.items(), key=lambda kv: (-kv[1], kv[0]))
+        tok for tok, _ in sorted(safe_token_spend.items(), key=lambda kv: (-kv[1], kv[0]))
+    ]
+    review_candidates = [
+        tok for tok, _ in sorted(review_token_spend.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
     direct_paste_list = [f"-{w}" for w in safe_negative_words]
     return {
         "negative_phrases": negative_phrases,
         "safe_negative_words": safe_negative_words,
         "direct_paste_list": direct_paste_list,
+        "review_candidates": review_candidates,
+        "protected_by_seeds": sorted(protected_by_seeds),
     }
 
 
@@ -329,6 +383,7 @@ def audit_direct_report(
     min_waste_spend: Decimal = Decimal("500.00"),
     target_cpa: Decimal = Decimal("1500.00"),
     col_overrides: dict[str, str] | None = None,
+    seed_phrases: list[str] | None = None,
 ) -> dict[str, Any]:
     col_map = map_columns(headers, col_overrides)
     has_url_col = "url" in col_map
@@ -457,7 +512,7 @@ def audit_direct_report(
     duplicate_queries.sort(key=lambda r: Decimal(r["total_spend"]), reverse=True)
     rows_out.sort(key=lambda r: Decimal(r["spend"]), reverse=True)
 
-    negatives = extract_negative_keywords(zero_conv_waste, converting_queries)
+    negatives = extract_negative_keywords(zero_conv_waste, converting_queries, seed_phrases=seed_phrases)
 
     overall_ctr = q2((Decimal(total_clicks) / Decimal(total_impressions)) * HUNDRED) if total_impressions > 0 else ZERO
     overall_cpc = q2(total_spend / Decimal(total_clicks)) if total_clicks > 0 else ZERO
@@ -545,12 +600,14 @@ def write_xlsx(out_path: Path, result: dict[str, Any]) -> None:
         ])
 
     ws_neg = wb.create_sheet("MinusWords")
-    ws_neg.append(["Безопасные минус-слова", "Минус-фразы"])
+    ws_neg.append(["Безопасные минус-слова (инфо-маркеры)", "Кандидаты на ручную проверку", "Полные минус-фразы"])
     words = result["negative_keywords"]["direct_paste_list"]
+    candidates = result["negative_keywords"].get("review_candidates", [])
     phrases = result["negative_keywords"]["negative_phrases"]
-    for i in range(max(len(words), len(phrases))):
+    for i in range(max(len(words), len(candidates), len(phrases))):
         ws_neg.append([
             csv_safe(words[i]) if i < len(words) else "",
+            csv_safe(candidates[i]) if i < len(candidates) else "",
             csv_safe(phrases[i]) if i < len(phrases) else "",
         ])
     wb.save(out_path)
@@ -608,15 +665,23 @@ def render_markdown(result: dict[str, Any]) -> str:
         lines.append("_Ошибок UTM-разметки не найдено._")
 
     neg = result["negative_keywords"]
-    lines.extend(["", "## 5. Рекомендуемые минус-слова", ""])
+    lines.extend(["", "## 5. Рекомендуемые минус-слова (две корзины)", ""])
     if neg["direct_paste_list"]:
-        lines.append("**Безопасные минус-слова (не пересекаются с конверсионными запросами):**")
+        lines.append("**Корзина 1. Безопасные инфо-маркеры (готовы к вставке в Директ):**")
         lines.append("")
         lines.append("```text")
         lines.append(" ".join(neg["direct_paste_list"]))
         lines.append("```")
     else:
-        lines.append("_Безопасных однословных минус-слов не выделено._")
+        lines.append("_Безопасных однословных инфо-минус-слов не выделено._")
+
+    if neg.get("review_candidates"):
+        lines.extend(["", "**Корзина 2. Кандидаты на ручную проверку (предметные слова без конверсий в выборке, сверьте с ассортиментом):**", ""])
+        lines.append(", ".join(f"`{w}`" for w in neg["review_candidates"]))
+
+    if neg.get("protected_by_seeds"):
+        lines.extend(["", "**Защищено эталонными фразами ассортимента (`--seed-phrases`):**", ""])
+        lines.append(", ".join(f"`{w}`" for w in neg["protected_by_seeds"]))
 
     if neg["negative_phrases"]:
         lines.extend(["", "**Полные минус-фразы:**", ""])
@@ -635,6 +700,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-waste-spend", default="500", help="Порог расхода без конверсий, ₽ (по умолчанию 500)")
     parser.add_argument("--target-cpa", default="1500", help="Целевой CPA, ₽ (по умолчанию 1500)")
     parser.add_argument("--cols", default=None, help="Ручной маппинг колонок: campaign=...,query=...,spend=...")
+    parser.add_argument(
+        "--seed-phrases",
+        default=None,
+        help="Файл (.txt/.csv) или список целевых коммерческих фраз через ';' для защиты слов ассортимента от минусации",
+    )
     parser.add_argument("--xlsx", action="store_true", help="Сохранить также direct_audit.xlsx (требует openpyxl)")
     parser.add_argument("--strict", action="store_true", help="Вернуть код 2 при наличии проблем")
     return parser
@@ -647,6 +717,7 @@ def main(argv: list[str] | None = None) -> int:
         overrides = parse_col_overrides(args.cols)
         min_waste = parse_decimal(args.min_waste_spend)
         target_cpa = parse_decimal(args.target_cpa)
+        seeds = load_seed_phrases(args.seed_phrases)
         headers, records, meta = read_direct_table(Path(args.report), overrides=overrides)
         result = audit_direct_report(
             headers,
@@ -654,6 +725,7 @@ def main(argv: list[str] | None = None) -> int:
             min_waste_spend=min_waste,
             target_cpa=target_cpa,
             col_overrides=overrides,
+            seed_phrases=seeds,
         )
         result["meta"] = meta
 
