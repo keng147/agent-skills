@@ -42,6 +42,20 @@ def test_examples_end_to_end_usn_income(tmp_path: Path):
     assert s["loss_making_count"] == 1
     assert s["low_margin_count"] == 1
     assert s["missing_cogs_count"] == 1
+    assert s["missing_cogs_units"] == 10
+    assert s["is_complete_calculation"] is False
+    assert s["confirmed_net_profit"] == "4200.00"
+    assert s["unconfirmed_profit_missing_cogs"] == "6840.00"
+
+    md_text = (out_dir / "unit_profit.md").read_text(encoding="utf-8")
+    assert "РАСЧЁТ НЕПОЛНЫЙ" in md_text
+    assert "Предварительный итог (неполный расчёт, без COGS по 1 SKU)" in md_text
+    assert "Подтверждённая чистая прибыль" in md_text
+    assert "4200.00" in md_text
+
+    wb_check = openpyxl.load_workbook(out_dir / "unit_profit.xlsx", read_only=True)
+    assert "Сводка" in wb_check.sheetnames
+    wb_check.close()
 
     by_sku = {r["sku"]: r for r in data["skus"]}
     assert by_sku["WB-HOODIE-BLK"]["net_profit"] == "26950.00"
