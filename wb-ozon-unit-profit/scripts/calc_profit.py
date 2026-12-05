@@ -534,6 +534,14 @@ def calculate_unit_profit(
     sku_rows.sort(key=lambda r: Decimal(r["net_profit"]))
     loss_count = sum(1 for r in sku_rows if r["status"] == "loss_making")
     missing_cogs_count = sum(1 for r in sku_rows if r["missing_cogs"])
+    missing_cogs_units = sum(int(r["net_qty"]) for r in sku_rows if r["missing_cogs"])
+    confirmed_net_profit = q2(
+        sum((Decimal(r["net_profit"]) for r in sku_rows if not r["missing_cogs"]), ZERO)
+    )
+    unconfirmed_profit_missing_cogs = q2(
+        sum((Decimal(r["net_profit"]) for r in sku_rows if r["missing_cogs"]), ZERO)
+    )
+    is_complete_calculation = missing_cogs_count == 0
     low_margin_count = sum(1 for r in sku_rows if r["status"] == "low_margin")
     total_margin = _pct(totals["net_profit"], totals["net_revenue"])
     total_drr = _pct(totals["ads"], totals["net_revenue"])
@@ -554,6 +562,10 @@ def calculate_unit_profit(
             "tax_rate_pct": str(q2(tax_rate)),
             "tax_amount": str(totals["tax_amount"]),
             "net_profit": str(totals["net_profit"]),
+            "confirmed_net_profit": str(confirmed_net_profit),
+            "unconfirmed_profit_missing_cogs": str(unconfirmed_profit_missing_cogs),
+            "missing_cogs_units": missing_cogs_units,
+            "is_complete_calculation": is_complete_calculation,
             "net_margin_pct": str(total_margin) if total_margin is not None else None,
             "drr_pct": str(total_drr) if total_drr is not None else None,
             "loss_making_count": loss_count,
@@ -578,6 +590,21 @@ def render_markdown(report: dict[str, Any], report_fmt: str, cogs_fmt: str) -> s
         "",
         "## Сводка по портфелю",
         "",
+    ]
+    if s["missing_cogs_count"] > 0:
+        lines.extend([
+            (
+                f"> **ВНИМАНИЕ: РАСЧЁТ НЕПОЛНЫЙ.** Не заполнена себестоимость по **{s['missing_cogs_count']} SKU** "
+                f"({s['missing_cogs_units']} шт.). Из общего итога ещё не вычтена закупка этих позиций."
+            ),
+            "",
+        ])
+    profit_label = (
+        f"**Предварительный итог (неполный расчёт, без COGS по {s['missing_cogs_count']} SKU)**"
+        if s["missing_cogs_count"] > 0
+        else "**Реальная чистая прибыль**"
+    )
+    lines.extend([
         "| Показатель | Значение |",
         "|---|---:|",
         f"| Артикулов (SKU) | {s['sku_count']} |",
@@ -587,14 +614,21 @@ def render_markdown(report: dict[str, Any], report_fmt: str, cogs_fmt: str) -> s
         f"| К перечислению на р/с (`mp_payout`) | {s['mp_payout']} руб. |",
         f"| Себестоимость и упаковка (`cogs_total`) | {s['cogs_total']} руб. |",
         f"| Налог (`{s['tax_mode']}` {s['tax_rate_pct']}%) | {s['tax_amount']} руб. |",
-        f"| **Реальная чистая прибыль** | **{s['net_profit']}** руб. (маржа **{s['net_margin_pct'] or 'N/A'}%**) |",
+        f"| {profit_label} | **{s['net_profit']}** руб. (маржа **{s['net_margin_pct'] or 'N/A'}%**) |",
+    ])
+    if s["missing_cogs_count"] > 0:
+        lines.extend([
+            f"| Подтверждённая чистая прибыль (по SKU с известной закупкой) | **{s['confirmed_net_profit']}** руб. |",
+            f"| Неподтверждённый остаток по SKU без себестоимости ({s['missing_cogs_units']} шт.) | {s['unconfirmed_profit_missing_cogs']} руб. |",
+        ])
+    lines.extend([
         f"| Убыточных SKU / Низкая маржа / Без COGS | {s['loss_making_count']} / {s['low_margin_count']} / {s['missing_cogs_count']} |",
         "",
         "## Разбивка по SKU (от худших к лучшим)",
         "",
         "| МП | SKU | Статус | Выкуп | Реализовано | Комиссия | Логистика | Реклама | COGS | Налог | Чистая прибыль | Маржа % |",
         "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-    ]
+    ])
     for r in report["skus"]:
         lines.append(
             f"| {r['marketplace']} | {r['sku']} | {r['status']} | {r['net_qty']} ({r['buyout_pct'] or 'N/A'}%) | "
@@ -645,6 +679,27 @@ def write_outputs(report: dict[str, Any], out_dir: Path, report_fmt: str, cogs_f
         ws.append(fields)
         for row in report["skus"]:
             ws.append([csv_safe(row.get(k, "")) for k in fields])
+
+        s = report["summary"]
+        ws_sum = wb.create_sheet(title="Сводка")
+        ws_sum.append(["Показатель", "Значение"])
+        if s["missing_cogs_count"] > 0:
+            ws_sum.append([
+                "ВНИМАНИЕ",
+                f"РАСЧЁТ НЕПОЛНЫЙ: не заполнена себестоимость по {s['missing_cogs_count']} SKU ({s['missing_cogs_units']} шт.)",
+            ])
+        ws_sum.append(["Реализовано за вычетом возвратов (net_revenue)", s["net_revenue"]])
+        ws_sum.append(["К перечислению на р/с (mp_payout)", s["mp_payout"]])
+        ws_sum.append(["Себестоимость и упаковка (cogs_total)", s["cogs_total"]])
+        ws_sum.append(["Налог", s["tax_amount"]])
+        ws_sum.append([
+            "Предварительный итог (неполный расчёт)" if s["missing_cogs_count"] > 0 else "Реальная чистая прибыль",
+            s["net_profit"],
+        ])
+        if s["missing_cogs_count"] > 0:
+            ws_sum.append(["Подтверждённая чистая прибыль (по SKU с COGS)", s["confirmed_net_profit"]])
+            ws_sum.append(["Неподтверждённый остаток без COGS", s["unconfirmed_profit_missing_cogs"]])
+
         xlsx_path = out_dir / "unit_profit.xlsx"
         wb.save(xlsx_path)
         written.append(xlsx_path)
