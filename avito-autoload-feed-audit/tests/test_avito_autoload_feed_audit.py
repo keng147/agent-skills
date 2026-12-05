@@ -111,3 +111,49 @@ def test_rejects_xxe_doctype_in_xml(tmp_path: Path):
     )
     code = af.main(["--feed", str(bad_xml), "--out-dir", str(tmp_path / "out")])
     assert code == 1
+
+
+def test_empty_feed_code_306_and_expired_date_end_3007(tmp_path: Path):
+    empty_xml = tmp_path / "empty.xml"
+    empty_xml.write_text('<?xml version="1.0" encoding="utf-8"?>\n<Ads formatVersion="3"></Ads>\n', encoding="utf-8")
+    out_empty = tmp_path / "out_empty"
+    assert af.main(["--feed", str(empty_xml), "--out-dir", str(out_empty), "--strict"]) == 2
+    empty_data = json.loads((out_empty / "avito_feed_audit.json").read_text(encoding="utf-8"))
+    assert empty_data["summary"]["issues_by_code"]["empty_feed_306"] == 1
+    assert empty_data["feed_issues"][0]["code"] == "empty_feed_306"
+
+    dated_xml = tmp_path / "dated.xml"
+    dated_xml.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<Ads formatVersion="3">\n'
+        '  <Ad>\n'
+        '    <Id>EXP-1</Id>\n'
+        '    <Category>Мебель</Category>\n'
+        '    <Title>Стул офисный чёрный</Title>\n'
+        '    <Description>Новый стул в наличии.</Description>\n'
+        '    <Price>3500</Price>\n'
+        '    <Address>Москва</Address>\n'
+        '    <DateBegin>2026-01-01</DateBegin>\n'
+        '    <DateEnd>2026-06-01</DateEnd>\n'
+        '    <Images><Image url="https://cdn.example.ru/1.jpg"/></Images>\n'
+        '  </Ad>\n'
+        '  <Ad>\n'
+        '    <Id>REV-2</Id>\n'
+        '    <Category>Мебель</Category>\n'
+        '    <Title>Стол рабочий дуб</Title>\n'
+        '    <Description>Новый стол.</Description>\n'
+        '    <Price>7900</Price>\n'
+        '    <Address>Москва</Address>\n'
+        '    <DateBegin>2027-05-01</DateBegin>\n'
+        '    <DateEnd>2027-01-01</DateEnd>\n'
+        '    <Images><Image url="https://cdn.example.ru/2.jpg"/></Images>\n'
+        '  </Ad>\n'
+        '</Ads>\n',
+        encoding="utf-8",
+    )
+    out_dated = tmp_path / "out_dated"
+    assert af.main(["--feed", str(dated_xml), "--as-of-date", "2026-12-05", "--out-dir", str(out_dated), "--strict"]) == 2
+    dated_data = json.loads((out_dated / "avito_feed_audit.json").read_text(encoding="utf-8"))
+    by_id = {a["id"]: a["issue_codes"] for a in dated_data["ads"]}
+    assert "expired_date_end_3007" in by_id["EXP-1"]
+    assert "invalid_date_range" in by_id["REV-2"]
