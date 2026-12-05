@@ -115,3 +115,45 @@ def test_duplicate_queries_and_aggregation(tmp_path: Path):
     assert res["summary"]["duplicate_query_count"] == 1
     assert res["duplicate_queries"][0]["total_spend"] == "1800.00"
     assert res["zero_conversion_waste"][0]["spend"] == "1000.00"
+
+
+def test_two_bucket_negatives_and_seed_phrases_protection(tmp_path: Path):
+    # Without --seed-phrases, domain words 'пвх' and 'ремонт' must be in review_candidates, NOT safe_negative_words
+    out_no_seed = tmp_path / "out_no_seed"
+    assert ad.main([
+        "--report", str(SKILL_DIR / "examples" / "direct_search_queries.csv"),
+        "--out-dir", str(out_no_seed),
+    ]) == 0
+    d1 = json.loads((out_no_seed / "direct_audit.json").read_text(encoding="utf-8"))
+    neg1 = d1["negative_keywords"]
+    assert "пвх" not in neg1["safe_negative_words"]
+    assert "ремонт" not in neg1["safe_negative_words"]
+    assert "пвх" in neg1["review_candidates"]
+    assert "ремонт" in neg1["review_candidates"]
+
+    # With inline --seed-phrases, 'пвх' is rescued into protected_by_seeds and excluded from review_candidates
+    out_seed = tmp_path / "out_seed"
+    assert ad.main([
+        "--report", str(SKILL_DIR / "examples" / "direct_search_queries.csv"),
+        "--seed-phrases", "купить окна пвх с установкой",
+        "--out-dir", str(out_seed),
+    ]) == 0
+    d2 = json.loads((out_seed / "direct_audit.json").read_text(encoding="utf-8"))
+    neg2 = d2["negative_keywords"]
+    assert "пвх" not in neg2["review_candidates"]
+    assert "пвх" in neg2["protected_by_seeds"]
+    assert "ремонт" in neg2["review_candidates"]
+
+    # Also test --seed-phrases from a .txt file
+    seeds_file = tmp_path / "seeds.txt"
+    seeds_file.write_text("купить окна пвх с установкой\nремонт окон в москве\n", encoding="utf-8")
+    out_file = tmp_path / "out_file"
+    assert ad.main([
+        "--report", str(SKILL_DIR / "examples" / "direct_search_queries.csv"),
+        "--seed-phrases", str(seeds_file),
+        "--out-dir", str(out_file),
+    ]) == 0
+    d3 = json.loads((out_file / "direct_audit.json").read_text(encoding="utf-8"))
+    assert "пвх" not in d3["negative_keywords"]["review_candidates"]
+    assert "ремонт" not in d3["negative_keywords"]["review_candidates"]
+    assert {"пвх", "ремонт"} <= set(d3["negative_keywords"]["protected_by_seeds"])
