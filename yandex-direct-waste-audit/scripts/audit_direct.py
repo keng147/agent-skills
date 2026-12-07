@@ -338,6 +338,7 @@ def extract_negative_keywords(
     protected_tokens = converting_tokens | seed_tokens
 
     negative_phrases: list[str] = []
+    review_negative_phrases: list[str] = []
     seen_phrases: set[str] = set()
     safe_token_spend: dict[str, Decimal] = defaultdict(lambda: ZERO)
     review_token_spend: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -345,13 +346,24 @@ def extract_negative_keywords(
 
     for item in waste_queries:
         norm_q = normalize_query(item["query"])
+        q_tokens = {
+            tok
+            for tok in re.findall(r"[а-яёa-z0-9-]+", norm_q)
+            if len(tok) > 2 and not tok.isdigit() and tok not in STOP_TOKENS
+        }
+        has_info_marker = bool(q_tokens & INFO_WASTE_MARKERS)
+        conflicts_with_protected = (not has_info_marker) and (
+            bool(q_tokens & seed_tokens)
+            or (bool(q_tokens) and q_tokens <= protected_tokens)
+        )
         if norm_q and norm_q not in seen_phrases:
             seen_phrases.add(norm_q)
-            negative_phrases.append(norm_q)
+            if conflicts_with_protected:
+                review_negative_phrases.append(norm_q)
+            else:
+                negative_phrases.append(norm_q)
         spend = Decimal(item["spend"])
-        for tok in set(re.findall(r"[а-яёa-z0-9-]+", norm_q)):
-            if len(tok) <= 2 or tok.isdigit() or tok in STOP_TOKENS:
-                continue
+        for tok in q_tokens:
             if tok in seed_tokens and tok not in converting_tokens:
                 protected_by_seeds.add(tok)
             if tok in protected_tokens:
@@ -370,6 +382,7 @@ def extract_negative_keywords(
     direct_paste_list = [f"-{w}" for w in safe_negative_words]
     return {
         "negative_phrases": negative_phrases,
+        "review_negative_phrases": review_negative_phrases,
         "safe_negative_words": safe_negative_words,
         "direct_paste_list": direct_paste_list,
         "review_candidates": review_candidates,
@@ -600,15 +613,22 @@ def write_xlsx(out_path: Path, result: dict[str, Any]) -> None:
         ])
 
     ws_neg = wb.create_sheet("MinusWords")
-    ws_neg.append(["Безопасные минус-слова (инфо-маркеры)", "Кандидаты на ручную проверку", "Полные минус-фразы"])
+    ws_neg.append([
+        "Безопасные минус-слова (инфо-маркеры)",
+        "Кандидаты на ручную проверку",
+        "Полные минус-фразы",
+        "Фразы с конфликтом по эталонам (на проверку)",
+    ])
     words = result["negative_keywords"]["direct_paste_list"]
     candidates = result["negative_keywords"].get("review_candidates", [])
     phrases = result["negative_keywords"]["negative_phrases"]
-    for i in range(max(len(words), len(candidates), len(phrases))):
+    review_phrases = result["negative_keywords"].get("review_negative_phrases", [])
+    for i in range(max(len(words), len(candidates), len(phrases), len(review_phrases))):
         ws_neg.append([
             csv_safe(words[i]) if i < len(words) else "",
             csv_safe(candidates[i]) if i < len(candidates) else "",
             csv_safe(phrases[i]) if i < len(phrases) else "",
+            csv_safe(review_phrases[i]) if i < len(review_phrases) else "",
         ])
     wb.save(out_path)
 
@@ -686,6 +706,10 @@ def render_markdown(result: dict[str, Any]) -> str:
     if neg["negative_phrases"]:
         lines.extend(["", "**Полные минус-фразы:**", ""])
         for phrase in neg["negative_phrases"]:
+            lines.append(f"- `{phrase}`")
+    if neg.get("review_negative_phrases"):
+        lines.extend(["", "**Полные фразы с пересечением по эталонам (на ручное решение, не включены в авто-минус):**", ""])
+        for phrase in neg["review_negative_phrases"]:
             lines.append(f"- `{phrase}`")
     lines.append("")
     return "\n".join(lines)
