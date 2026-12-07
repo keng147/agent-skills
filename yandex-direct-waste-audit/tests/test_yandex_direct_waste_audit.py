@@ -97,7 +97,7 @@ def test_xlsx_input_and_csv_formula_injection_safety(tmp_path: Path):
         rows = list(csv.DictReader(f, delimiter=";"))
     assert rows[0]["campaign"].startswith("'@CMD()")
     assert rows[0]["query"].startswith("'+купить двери")
-    assert ad.csv_safe("=HYPERLINK(\"http://evil\")").startswith("'=")
+    assert ad.csv_safe("=HYPERLINK("http://evil")").startswith("'=")
 
 
 def test_duplicate_queries_and_aggregation(tmp_path: Path):
@@ -157,3 +157,31 @@ def test_two_bucket_negatives_and_seed_phrases_protection(tmp_path: Path):
     assert "пвх" not in d3["negative_keywords"]["review_candidates"]
     assert "ремонт" not in d3["negative_keywords"]["review_candidates"]
     assert {"пвх", "ремонт"} <= set(d3["negative_keywords"]["protected_by_seeds"])
+
+
+def test_full_phrase_seed_conflict_routed_to_review_phrases(tmp_path: Path):
+    csv_path = tmp_path / "seed_conflict.csv"
+    csv_path.write_text(
+        "Кампания,Поисковый запрос,Показы,Клики,Расход,Конверсии\n"
+        "Камп_Поиск,купить окна пвх,120,12,900.00,0\n"
+        "Камп_Поиск,ремонт окон реферат скачать,90,19,780.00,0\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_conflict"
+    code = ad.main([
+        "--report", str(csv_path),
+        "--min-waste-spend", "500",
+        "--seed-phrases", "купить окна пвх",
+        "--out-dir", str(out_dir),
+        "--xlsx",
+    ])
+    assert code == 0
+    data = json.loads((out_dir / "direct_audit.json").read_text(encoding="utf-8"))
+    neg = data["negative_keywords"]
+    assert "купить окна пвх" not in neg["negative_phrases"]
+    assert "купить окна пвх" in neg["review_negative_phrases"]
+    assert "ремонт окон реферат скачать" in neg["negative_phrases"]
+    assert "ремонт окон реферат скачать" not in neg["review_negative_phrases"]
+    md_text = (out_dir / "direct_audit.md").read_text(encoding="utf-8")
+    assert "Полные фразы с пересечением по эталонам" in md_text
+    assert "`купить окна пвх`" in md_text
