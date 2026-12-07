@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Онлайн-калькуляторы для бизнеса РФ: WB/Ozon, Директ, УСН 2026, Авито, ИНН, УПД</title>
+  <meta name="description" content="Бесплатные браузерные калькуляторы для предпринимателей и бухгалтеров: юнит-экономика WB/Ozon, аудит слива Яндекс Директа, УСН + НДС 2026, проверка файла Авито, реквизиты РФ и сверка УПД с банком. 100% локально в браузере без отправки файлов.">
+  <style>
+    :root {
+      --bg: #0B111E;
+      --surface: #111827;
+      --surface-2: #162032;
+      --border: #24324A;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #10B981;
+      --accent-hover: #059669;
+      --red: #F87171;
+      --amber: #FBBF24;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1180px; margin: 0 auto; padding: 20px 18px 56px; }
+
+    /* Top privacy + CWS banner */
+    .top-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+    .privacy-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #D1FAE5;
+      font-weight: 600;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .ext-links { display: flex; flex-wrap: wrap; gap: 8px; }
+    .btn-ext {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+    .btn-ext:hover { background: var(--accent); color: #052E16; text-decoration: none; }
+    .btn-ext.secondary { border-color: var(--border); color: var(--muted); }
+    .btn-ext.secondary:hover { border-color: var(--accent); color: var(--text); background: var(--surface-2); }
+
+    header { margin-bottom: 20px; }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 3vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .lead { margin: 0; color: var(--muted); font-size: 15px; max-width: 840px; }
+
+    /* Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tab-btn:hover { border-color: var(--accent); color: var(--text); }
+    .tab-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #052E16;
+    }
+
+    /* Main workspace card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .panel-head h2 { margin: 0 0 4px; font-size: 19px; }
+    .panel-desc { margin: 0; color: var(--muted); font-size: 13.5px; }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .field input[type="file"],
+    .field input[type="number"],
+    .field select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 10px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-family: var(--sans);
+    }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .btn-primary {
+      background: var(--accent);
+      color: #052E16;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: var(--accent-hover); color: #ECFDF5; }
+    .btn-ghost {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 14px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: var(--accent); }
+
+    /* Results */
+    .result-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .result-bar h3 { margin: 0; font-size: 16px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 18px; font-weight: 800; font-family: var(--mono); }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: var(--surface-2); color: var(--muted); font-weight: 700; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-highlight { background: rgba(16, 185, 129, 0.12); }
+    .num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+    .mono { font-family: var(--mono); }
+    .text-green { color: var(--accent); }
+    .text-red { color: var(--red); }
+    .text-amber { color: var(--amber); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-green { background: rgba(16, 185, 129, 0.18); color: #6EE7B7; }
+    .badge-red { background: rgba(248, 113, 113, 0.18); color: #FCA5A5; }
+    .badge-amber { background: rgba(251, 191, 36, 0.18); color: #FDE68A; }
+
+    .alert {
+      padding: 11px 14px;
+      border-radius: 9px;
+      font-size: 13.5px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+    }
+    .alert-warn { background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.35); color: #FEF3C7; }
+    .alert-ok { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #D1FAE5; }
+    .alert-err { background: rgba(248, 113, 113, 0.14); border-color: rgba(248, 113, 113, 0.4); color: #FEE2E2; }
+
+    .code-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+    }
+    .code-title { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+    .code-box pre { margin: 0; white-space: pre-wrap; word-break: break-word; color: #6EE7B7; font-size: 13px; }
+    .sub-h { margin: 14px 0 8px; font-size: 15px; color: var(--text); }
+    .err-line { color: #FCA5A5; font-size: 12.5px; margin-bottom: 2px; }
+
+    /* Bottom ecosystem CTA */
+    .eco-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-top: 24px;
+    }
+    .eco-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .eco-card h4 { margin: 0 0 4px; font-size: 15.5px; }
+    .eco-card p { margin: 0; font-size: 13px; color: var(--muted); }
+    footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-strip">
+      <div class="privacy-pill">
+        <span class="dot"></span>
+        100% локально в браузере (152-ФЗ): файлы никуда не отправляются
+      </div>
+      <div class="ext-links">
+        <a class="btn-ext" href="https://chromewebstore.google.com/detail/djmjdcjcjkmnijmpipjmikdkobcbbpde" target="_blank" rel="noopener">Установить PDF 152-ФЗ (Chrome)</a>
+        <a class="btn-ext" href="https://chromewebstore.google.com/detail/kmhdbepplopgipmngepmofpfaijooohf" target="_blank" rel="noopener">Установить OCR 152-ФЗ (Chrome)</a>
+        <a class="btn-ext secondary" href="https://github.com/keng147/agent-skills" target="_blank" rel="noopener">GitHub (19 скриптов)</a>
+      </div>
+    </div>
+
+    <header>
+      <h1>Онлайн-калькуляторы для бизнеса РФ (без установки)</h1>
+      <p class="lead">
+        Загрузите свой файл Excel (.xlsx), CSV или XML (UTF-8 и Windows-1251) и получите готовый расчет за 2 секунды.
+        Или нажмите «Показать на демо-данных», чтобы сразу увидеть пример отчета и скачать его в Excel.
+      </p>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Выбор калькулятора">
+      <button class="tab-btn active" role="tab" data-tool-tab="wb">1. Прибыль WB / Ozon</button>
+      <button class="tab-btn" role="tab" data-tool-tab="direct">2. Слив Яндекс Директ</button>
+      <button class="tab-btn" role="tab" data-tool-tab="usn">3. УСН + НДС 2026</button>
+      <button class="tab-btn" role="tab" data-tool-tab="avito">4. Автозагрузка Авито</button>
+      <button class="tab-btn" role="tab" data-tool-tab="rekvizity">5. Проверка ИНН / БИК / Р/С</button>
+      <button class="tab-btn" role="tab" data-tool-tab="upd">6. Сверка УПД и банка</button>
+    </nav>
+
+    <section class="card">
+      <!-- Panel 1: WB/Ozon -->
+      <div data-tool-panel="wb">
+        <div class="panel-head">
+          <div>
+            <h2>Реальная прибыль и юнит-экономика WB / Ozon</h2>
+            <p class="panel-desc">Считает выкуп с учетом возвратов и обратной логистики, удержания площадки, рекламу, закупочную цену и налог по каждому артикулу.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="wb-file-report">Отчет реализации (.csv или .xlsx)</label>
+            <input id="wb-file-report" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="wb-file-cogs">Справочник закупочных цен (опционально)</label>
+            <input id="wb-file-cogs" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="wb-tax-mode">Налоговый режим</label>
+            <select id="wb-tax-mode">
+              <option value="usn_income">УСН Доходы (от выручки)</option>
+              <option value="usn_profit">УСН Доходы минус Расходы</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="wb-tax-rate">Ставка налога (%)</label>
+            <input id="wb-tax-rate" type="number" value="6" min="0" max="30" step="0.5">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-wb" class="btn-primary">Рассчитать прибыль</button>
+          <button class="btn-ghost" data-run-demo="wb">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 2: Direct -->
+      <div data-tool-panel="direct" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Аудит слива бюджета Яндекс Директа</h2>
+            <p class="panel-desc">Находит мусорные запросы с нулем конверсий, дорогой CPA, пересечения между кампаниями, битые UTM и собирает безопасный список минус-слов.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="dir-file">Отчет «Поисковые запросы» (.csv, .tsv, .xlsx)</label>
+            <input id="dir-file" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="dir-waste-min">Порог слива при 0 конверсий (руб.)</label>
+            <input id="dir-waste-min" type="number" value="500" min="0" step="100">
+          </div>
+          <div class="field">
+            <label for="dir-target-cpa">Целевой CPA (руб.)</label>
+            <input id="dir-target-cpa" type="number" value="1500" min="0" step="100">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-direct" class="btn-primary">Проверить слив</button>
+          <button class="btn-ghost" data-run-demo="direct">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 3: USN 2026 -->
+      <div data-tool-panel="usn" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Оптимизатор УСН + НДС 2026 (порог 20 млн руб.)</h2>
+            <p class="panel-desc">Сравнивает УСН 6% и 15% в связке с НДС 0%, 5%, 7% и базовой ставкой с вычетом входящего НДС по вашей выгрузке КУДиР.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="usn-file">Выгрузка КУДиР (.csv или .xlsx)</label>
+            <input id="usn-file" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="usn-vat-rate">Базовая ставка НДС с вычетом (%)</label>
+            <select id="usn-vat-rate">
+              <option value="20">20% (классический расчет)</option>
+              <option value="22">22% (сценарий 2026)</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-usn" class="btn-primary">Сравнить режимы</button>
+          <button class="btn-ghost" data-run-demo="usn">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 4: Avito -->
+      <div data-tool-panel="avito" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Проверка файла автозагрузки Авито (XML)</h2>
+            <p class="panel-desc">Ловит причины отклонения и блокировки до загрузки: дубли Id и заголовков, телефоны и внешние ссылки в описании, длинные заголовки, нулевые цены и отсутствие фото.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="avito-file">XML-файл автозагрузки Авито (.xml)</label>
+            <input id="avito-file" type="file" accept=".xml">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-avito" class="btn-primary">Проверить XML-файл</button>
+          <button class="btn-ghost" data-run-demo="avito">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 5: Rekvizity -->
+      <div data-tool-panel="rekvizity" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Проверка реквизитов контрагентов РФ (ИНН, КПП, ОГРН, БИК, Р/С, К/С)</h2>
+            <p class="panel-desc">Проверяет контрольные суммы ФНС и ключи ЦБ РФ по всему реестру за 1 секунду и находит дубликаты ИНН и расчетных счетов.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="rekv-file">Реестр контрагентов (.csv или .xlsx)</label>
+            <input id="rekv-file" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-rekvizity" class="btn-primary">Проверить реквизиты</button>
+          <button class="btn-ghost" data-run-demo="rekvizity">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 6: UPD + Bank -->
+      <div data-tool-panel="upd" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Сверка УПД и счетов с банковской выпиской</h2>
+            <p class="panel-desc">Автоматически сводит оплаты 1-к-1, сводные платежи (1 платеж на несколько УПД) и частичные оплаты (несколько платежей на 1 акт), находит неоплаченные документы.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="upd-file-docs">Реестр документов УПД / счетов (.csv или .xlsx)</label>
+            <input id="upd-file-docs" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="upd-file-bank">Банковская выписка (.csv или .xlsx)</label>
+            <input id="upd-file-bank" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-upd" class="btn-primary">Сверить документы и банк</button>
+          <button class="btn-ghost" data-run-demo="upd">Показать на демо-данных</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="calc-error" class="alert alert-err" hidden></div>
+
+    <section class="card">
+      <div class="result-bar">
+        <h3>Результат расчета</h3>
+        <button id="btn-export-csv" class="btn-ghost" hidden>Скачать отчет для Excel (.csv)</button>
+      </div>
+      <div id="calc-result"></div>
+    </section>
+
+    <section class="eco-grid" aria-label="Расширения для браузера">
+      <div class="eco-card">
+        <div>
+          <h4>PDF 152-ФЗ: объединить и сжать офлайн</h4>
+          <p>Сжатие, объединение и нарезка PDF прямо в Chrome, Яндекс Браузере и Edge без отправки договоров и сканов в облако.</p>
+        </div>
+        <a class="btn-ext" href="https://chromewebstore.google.com/detail/djmjdcjcjkmnijmpipjmikdkobcbbpde" target="_blank" rel="noopener">Установить в 1 клик (Chrome Web Store)</a>
+      </div>
+      <div class="eco-card">
+        <div>
+          <h4>OCR 152-ФЗ: сканы и счета в Word / Excel / 1С</h4>
+          <p>Локальное распознавание русских документов, таблиц и реквизитов (ИНН, БИК, Р/С) внутри браузера без серверов.</p>
+        </div>
+        <a class="btn-ext" href="https://chromewebstore.google.com/detail/kmhdbepplopgipmngepmofpfaijooohf" target="_blank" rel="noopener">Установить в 1 клик (Chrome Web Store)</a>
+      </div>
+      <div class="eco-card">
+        <div>
+          <h4>CRM-помощник для Битрикс24 и открытый код</h4>
+          <p>Быстрый перенос карточек и лидов в Битрикс24, плюс все 19 открытых Python-инструментов автоматизации под лицензией MIT.</p>
+        </div>
+        <div class="ext-links">
+          <a class="btn-ext secondary" href="https://keng147.github.io/b24-crm-helper/" target="_blank" rel="noopener">CRM-помощник Б24</a>
+          <a class="btn-ext secondary" href="https://github.com/keng147/agent-skills" target="_blank" rel="noopener">GitHub: agent-skills</a>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div>Лицензия MIT. Все расчеты выполняются локально в памяти вашего браузера.</div>
+      <div><a href="https://keng147.github.io/office-extensions/" target="_blank" rel="noopener">Витрина расширений 152-ФЗ</a> · <a href="https://github.com/keng147/agent-skills" target="_blank" rel="noopener">Исходный код на GitHub</a></div>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
