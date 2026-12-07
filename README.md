@@ -1,5 +1,20 @@
 # Agent Skills (МСБ РФ и инженерные инструменты)
 
+> **Не хотите ставить Python и разбираться в коде?**
+> Запустите готовые калькуляторы **прямо в браузере в 1 клик** (100% локально, файлы Excel/CSV/XML никуда не отправляются):
+>
+> **[Открыть онлайн-калькулятор 6-в-1 (WB/Ozon, Директ, УСН 2026, Авито, ИНН, УПД)](https://keng147.github.io/agent-skills/)**
+>
+> Быстрый переход к нужному расчету:
+> [Прибыль WB / Ozon](https://keng147.github.io/agent-skills/?tool=wb) · [Слив Яндекс Директ](https://keng147.github.io/agent-skills/?tool=direct) · [УСН + НДС 2026](https://keng147.github.io/agent-skills/?tool=usn) · [Автозагрузка Авито](https://keng147.github.io/agent-skills/?tool=avito) · [Проверка ИНН/БИК/Р/С](https://keng147.github.io/agent-skills/?tool=rekvizity) · [Сверка УПД и банка](https://keng147.github.io/agent-skills/?tool=upd)
+>
+> **Готовые расширения для Chrome / Яндекс Браузера / Edge (152-ФЗ, офлайн):**
+> - [PDF 152-ФЗ: объединить и сжать PDF локально (Chrome Web Store)](https://chromewebstore.google.com/detail/djmjdcjcjkmnijmpipjmikdkobcbbpde)
+> - [OCR 152-ФЗ: сканы и счета в Word / Excel / 1С локально (Chrome Web Store)](https://chromewebstore.google.com/detail/kmhdbepplopgipmngepmofpfaijooohf)
+> - [CRM-помощник для Битрикс24](https://keng147.github.io/b24-crm-helper/)
+
+---
+
 Набор прикладных детерминированных навыков для ИИ-агентов (GitVerse / GigaCowork / GigaCode / Claude Code / Codex). Все финансовые, налоговые и валидационные расчёты выполняются локально Python-скриптами (`Decimal`), без галлюцинаций LLM.
 
 ## Навыки в репозитории (17)
