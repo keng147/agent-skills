@@ -3,12 +3,14 @@
 > **Не хотите ставить Python и разбираться в коде?**
 > Запустите готовые калькуляторы **прямо в браузере в 1 клик** (100% локально, файлы Excel/CSV/XML никуда не отправляются):
 >
-> **[Открыть онлайн-калькулятор 6-в-1 (WB/Ozon, Директ, УСН 2026, Авито, ИНН, УПД)](https://keng147.github.io/agent-skills/)**
+> **[Открыть онлайн-калькулятор 6-в-1 (WB/Ozon, Директ, УСН/АУСН 2027, Авито, ИНН, УПД)](https://keng147.github.io/agent-skills/)**
 >
 > Быстрый переход к нужному расчёту:
-> [Прибыль WB / Ozon](https://keng147.github.io/agent-skills/?tool=wb) · [Слив Яндекс Директ](https://keng147.github.io/agent-skills/?tool=direct) · [УСН + НДС 2026](https://keng147.github.io/agent-skills/?tool=usn) · [Автозагрузка Авито](https://keng147.github.io/agent-skills/?tool=avito) · [Проверка ИНН/БИК/Р/С](https://keng147.github.io/agent-skills/?tool=rekvizity) · [Сверка УПД и банка](https://keng147.github.io/agent-skills/?tool=upd)
+> [Прибыль WB / Ozon](https://keng147.github.io/agent-skills/?tool=wb) · [Слив Яндекс Директ](https://keng147.github.io/agent-skills/?tool=direct) · [УСН + НДС и АУСН 2027](https://keng147.github.io/agent-skills/?tool=usn) · [Автозагрузка Авито](https://keng147.github.io/agent-skills/?tool=avito) · [Проверка ИНН/БИК/Р/С](https://keng147.github.io/agent-skills/?tool=rekvizity) · [Сверка УПД и банка](https://keng147.github.io/agent-skills/?tool=upd)
 >
-> **Готовые расширения для Chrome / Яндекс Браузера / Edge (152-ФЗ, офлайн):**
+> **Готовые витрины, комплекты и расширения (152-ФЗ, офлайн):**
+> - [УСН 20 млн + НДС 22% vs АУСН 60 млн к 31 декабря: проверка КУДиР, Excel и 5 шаблонов DOCX](https://keng147.github.io/usn-ausn-2027/)
+> - [Витрина всех локальных расширений PDF, OCR и инструкций по 152-ФЗ](https://keng147.github.io/office-extensions/)
 > - [PDF 152-ФЗ: объединить и сжать PDF локально (Chrome Web Store)](https://chromewebstore.google.com/detail/djmjdcjcjkmnijmpipjmikdkobcbbpde)
 > - [OCR 152-ФЗ: сканы и счета в Word / Excel / 1С локально (Chrome Web Store)](https://chromewebstore.google.com/detail/kmhdbepplopgipmngepmofpfaijooohf)
 > - [CRM-помощник для Битрикс24](https://keng147.github.io/b24-crm-helper/)
