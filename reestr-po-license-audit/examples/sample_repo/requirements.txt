@@ -1,0 +1,5 @@
+fastapi==0.111.0
+pydantic>=2.7.0
+cx_Oracle==8.3.0
+boto3==1.34.110
+custom-report @ git+https://github.com/example-org/custom-report.git

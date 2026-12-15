@@ -7,6 +7,7 @@ import csv
 import json
 import re
 import sys
+import zipfile
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -14,8 +15,10 @@ from typing import Any
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = Exception
 
 
 QUANT = Decimal("0.01")
@@ -61,7 +64,7 @@ class BidParams:
     rate_annual_pct: Decimal = Decimal("20.00")
     tax_mode: str = "usn_income"
     tax_rate_pct: Decimal = Decimal("6.00")
-    vat_rate_pct: Decimal = Decimal("20.00")
+    vat_rate_pct: Decimal = Decimal("22.00")
 
 
 def q2(value: Decimal) -> Decimal:
@@ -94,7 +97,7 @@ def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -148,9 +151,14 @@ def read_spec_table(path: Path) -> tuple[list[str], list[dict[str, Any]], dict[s
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+            raise ValueError(f"Не удалось открыть XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"В XLSX-файле отсутствует активный лист: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -391,7 +399,7 @@ def audit_tender(items: list[SpecItem], params: BidParams) -> dict[str, Any]:
             "code": "anti_dumping_44fz_art37",
             "severity": "high",
             "message": (
-                f"Снижение {ev['bid_drop_pct']:.2f}% >= 25%: срабатывает ст. 37 44-ФЗ (антидемпинг) — "
+                f"Снижение {ev['bid_drop_pct']:.2f}% >= 25%: срабатывает ст. 37 44-ФЗ (антидемпинг) - "
                 f"обеспечение исполнения контракта увеличивается в 1.5 раза "
                 f"(до {ev['effective_perf_security_pct']:.2f}% = {ev['perf_security_amount']:.2f} ₽)."
             ),
@@ -474,34 +482,37 @@ def write_xlsx(out_path: Path, result: dict[str, Any]) -> None:
     if openpyxl is None:
         raise RuntimeError("Для записи .xlsx требуется пакет openpyxl (pip install openpyxl).")
     wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Summary"
-    ws.append(["Показатель", "Значение"])
-    for k, v in result["summary"].items():
-        ws.append([k, csv_safe(v)])
+    try:
+        ws = wb.active
+        ws.title = "Summary"
+        ws.append(["Показатель", "Значение"])
+        for k, v in result["summary"].items():
+            ws.append([k, csv_safe(v)])
 
-    ws_items = wb.create_sheet("LotSpec")
-    headers = [
-        "Позиция", "Кол-во", "НМЦК ед.", "НМЦК итого", "Цена заявки",
-        "Себестоимость ед.", "Себестоимость итого", "Логистика ед.",
-        "Логистика итого", "Валовая прибыль", "Валовая маржа %",
-    ]
-    ws_items.append(headers)
-    for it in result["items"]:
-        ws_items.append([
-            csv_safe(it["item"]),
-            float(it["qty"]),
-            float(it["nmck_unit_price"]),
-            float(it["nmck_line_total"]),
-            float(it["bid_line_total"]),
-            float(it["unit_cogs"]),
-            float(it["cogs_line_total"]),
-            float(it["logistics_per_unit"]),
-            float(it["logistics_line_total"]),
-            float(it["gross_profit"]),
-            float(it["gross_margin_pct"]),
-        ])
-    wb.save(out_path)
+        ws_items = wb.create_sheet("LotSpec")
+        headers = [
+            "Позиция", "Кол-во", "НМЦК ед.", "НМЦК итого", "Цена заявки",
+            "Себестоимость ед.", "Себестоимость итого", "Логистика ед.",
+            "Логистика итого", "Валовая прибыль", "Валовая маржа %",
+        ]
+        ws_items.append(headers)
+        for it in result["items"]:
+            ws_items.append([
+                csv_safe(it["item"]),
+                float(it["qty"]),
+                float(it["nmck_unit_price"]),
+                float(it["nmck_line_total"]),
+                float(it["bid_line_total"]),
+                float(it["unit_cogs"]),
+                float(it["cogs_line_total"]),
+                float(it["logistics_per_unit"]),
+                float(it["logistics_line_total"]),
+                float(it["gross_profit"]),
+                float(it["gross_margin_pct"]),
+            ])
+        wb.save(out_path)
+    finally:
+        wb.close()
 
 
 def render_markdown(result: dict[str, Any]) -> str:
@@ -537,7 +548,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         for w in result["warnings"]:
             lines.append(f"- **[{w['severity'].upper()}] `{w['code']}`:** {w['message']}")
     else:
-        lines.append("_Критических рисков не выявлено — заявка укладывается в целевую маржу._")
+        lines.append("_Критических рисков не выявлено - заявка укладывается в целевую маржу._")
 
     lines.extend([
         "",
@@ -574,8 +585,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="usn_income",
         help="Режим налогообложения (по умолчанию usn_income)",
     )
-    parser.add_argument("--tax-rate", default="6.0", help="Ставка налога, %% (по умолчанию 6.0)")
-    parser.add_argument("--vat-rate", default="20.0", help="Ставка НДС для osno_vat, %% (по умолчанию 20.0)")
+    parser.add_argument("--tax-rate", default=None, help="Ставка налога, %% (по умолчанию 6.0 для УСН, 25.0 для osno_vat)")
+    parser.add_argument("--vat-rate", default="22.0", help="Ставка НДС для osno_vat, %% (по умолчанию 22.0)")
     parser.add_argument("--cols", default=None, help="Ручной маппинг колонок: item=...,qty=...,nmck_unit_price=...")
     parser.add_argument("--xlsx", action="store_true", help="Сохранить также tender_bid_audit.xlsx (требует openpyxl)")
     parser.add_argument("--strict", action="store_true", help="Вернуть код 2 при низкой марже, убытке или антидемпинге")
@@ -584,9 +595,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         overrides = parse_col_overrides(args.cols)
+        effective_tax_rate = args.tax_rate if args.tax_rate is not None else ("25.0" if args.tax_mode == "osno_vat" else "6.0")
         params = BidParams(
             bid_drop_pct=parse_decimal(args.bid_drop_pct),
             min_margin_pct=parse_decimal(args.min_margin),
@@ -596,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
             payment_days=args.payment_days,
             rate_annual_pct=parse_decimal(args.rate_annual),
             tax_mode=args.tax_mode,
-            tax_rate_pct=parse_decimal(args.tax_rate),
+            tax_rate_pct=parse_decimal(effective_tax_rate),
             vat_rate_pct=parse_decimal(args.vat_rate),
         )
         if params.bid_drop_pct < ZERO or params.bid_drop_pct >= HUNDRED:

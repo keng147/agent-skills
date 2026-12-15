@@ -14,12 +14,16 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from urllib import parse as urllib_parse
 from urllib import request as urllib_request
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 QUANT = Decimal("0.01")
@@ -96,7 +100,7 @@ def normalize_header(header: Any) -> str:
 
 def parse_price(raw: str) -> Decimal | None:
     text = str(raw or "").strip()
-    if not text:
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         return None
     text = re.sub(r"(?:руб\.?|₽|р\.?)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
@@ -200,9 +204,14 @@ def load_tabular_feed(path: Path) -> tuple[list[AdItem], dict[str, Any]]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -213,6 +222,8 @@ def load_tabular_feed(path: Path) -> tuple[list[AdItem], dict[str, Any]]:
                     continue
                 rec = {headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers)) if headers[i]}
                 raw_records.append(rec)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
         finally:
             wb.close()
     else:
@@ -493,10 +504,22 @@ def render_markdown(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def validate_avito_checker_url(checker_url: str) -> str:
+    url = str(checker_url or "").strip()
+    parsed = urllib_parse.urlparse(url)
+    host = (parsed.hostname or "").rstrip(".").casefold()
+    if parsed.scheme.casefold() != "https" or not host or (host != "avito.ru" and not host.endswith(".avito.ru")):
+        raise ValueError(
+            f"Недопустимый --avito-checker-url {checker_url!r}: требуется https:// и домен avito.ru или *.avito.ru"
+        )
+    return url
+
+
 def run_avito_online_check(feed_path: Path, checker_url: str) -> dict[str, Any]:
+    validated_url = validate_avito_checker_url(checker_url)
     raw_xml = feed_path.read_bytes()
     req = urllib_request.Request(
-        checker_url,
+        validated_url,
         data=raw_xml,
         headers={"Content-Type": "application/xml; charset=utf-8"},
         method="POST",
@@ -534,8 +557,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
     try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
+    try:
+        if args.avito_xml_check:
+            validate_avito_checker_url(args.avito_checker_url)
         ref_date = parse_feed_date(args.as_of_date) if args.as_of_date else date.today()
         if args.as_of_date and ref_date is None:
             raise ValueError(f"Некорректный формат --as-of-date: {args.as_of_date!r} (ожидается YYYY-MM-DD)")

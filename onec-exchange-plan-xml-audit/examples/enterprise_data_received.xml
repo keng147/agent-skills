@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<msg:Message
+    xmlns:msg="http://www.1c.ru/SSL/Exchange/Message"
+    xmlns:ed="http://v8.1c.ru/edi/edi_stnd/EnterpriseData/1.15">
+  <msg:Header>
+    <msg:Format>http://v8.1c.ru/edi/edi_stnd/EnterpriseData/1.15</msg:Format>
+    <msg:CreationDate>2026-03-15T10:25:00</msg:CreationDate>
+    <msg:From>BP30_ACC</msg:From>
+    <msg:To>UT11_MAIN</msg:To>
+    <msg:MessageNo>41</msg:MessageNo>
+    <msg:ReceivedNo>45</msg:ReceivedNo>
+  </msg:Header>
+  <msg:Body>
+    <ed:Документ.РеализацияТоваровУслуг>
+      <ed:КлючевыеСвойства>
+        <ed:Ссылка>33333333-3333-4333-8333-333333333333</ed:Ссылка>
+        <ed:Дата>2026-03-15T09:00:00</ed:Дата>
+        <ed:Номер>РТ-000145</ed:Номер>
+      </ed:КлючевыеСвойства>
+    </ed:Документ.РеализацияТоваровУслуг>
+  </msg:Body>
+</msg:Message>

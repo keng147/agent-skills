@@ -7,17 +7,21 @@ import csv
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 QUANT = Decimal("0.01")
@@ -111,7 +115,7 @@ def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—", "--"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -195,11 +199,18 @@ def read_direct_table(
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
             for row in ws.iter_rows(values_only=True):
                 raw_rows.append(list(row))
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
         finally:
             wb.close()
         meta["encoding"] = "xlsx"
@@ -642,7 +653,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         f"- **Порог слива (0 конверсий):** `{p['min_waste_spend']} ₽`",
         f"- **Целевой CPA:** `{p['target_cpa']} ₽`",
         f"- **Всего строк запросов:** `{s['query_rows']}`",
-        f"- **Расход всего:** `{s['total_spend']} ₽` (клики: `{s['total_clicks']}`, конверсии: `{s['total_conversions']}`, средний CPA: `{s['avg_cpa'] or '—'} ₽`)",
+        f"- **Расход всего:** `{s['total_spend']} ₽` (клики: `{s['total_clicks']}`, конверсии: `{s['total_conversions']}`, средний CPA: `{s['avg_cpa'] or '-'} ₽`)",
         f"- **Слив без конверсий:** `{s['waste_spend']} ₽` (**{s['waste_share_pct']}%** от бюджета, запросов: `{s['zero_conversion_waste_count']}`)",
         f"- **Превышение CPA:** `{s['high_cpa_count']}` | **Кросс-кампанейные дубли:** `{s['duplicate_query_count']}` | **Ошибки UTM:** `{s['utm_issue_count']}`",
         "",
@@ -680,7 +691,7 @@ def render_markdown(result: dict[str, Any]) -> str:
         lines.append("| Кампания | Запрос | Проблемы | URL |")
         lines.append("|---|---|---|---|")
         for u in result["utm_issues"]:
-            lines.append(f"| {u['campaign']} | {u['query']} | {', '.join(u['issues'])} | `{u['url'] or '—'}` |")
+            lines.append(f"| {u['campaign']} | {u['query']} | {', '.join(u['issues'])} | `{u['url'] or '-'}` |")
     else:
         lines.append("_Ошибок UTM-разметки не найдено._")
 
@@ -736,7 +747,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         overrides = parse_col_overrides(args.cols)
         min_waste = parse_decimal(args.min_waste_spend)

@@ -1,4 +1,4 @@
-# fns-ens-reconcile — Сверка ЕНС ФНС с учётом 1С
+# fns-ens-reconcile - Сверка ЕНС ФНС с учётом 1С
 
 Детерминированный навык (Agent Skill) и Python CLI для сверки операций по Единому налоговому счёту (ЕНС) ФНС с начислениями налогов и платежами ЕНП из 1С (CSV/XLSX). Группирует операции по КБК и налоговому периоду, сверяет суммы в `Decimal` и формирует детализированный отчёт о расхождениях.
 
@@ -16,10 +16,10 @@
 ## Быстрый старт
 
 ```bash
-python scripts/reconcile_ens.py ^
-  --ens examples/ens_fns_statement.csv ^
-  --accruals examples/accounting_tax_accruals.csv ^
-  --out-dir out_example ^
+python scripts/reconcile_ens.py \
+  --ens examples/ens_fns_statement.csv \
+  --accruals examples/accounting_tax_accruals.csv \
+  --out-dir out_example \
   --xlsx
 ```
 
@@ -31,4 +31,4 @@ python scripts/reconcile_ens.py ^
 - **Ограничения:** работает локально с файлами выгрузок (не подключается к ЛК ФНС и 1С); не заменяет официальный акт сверки с налоговым органом.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

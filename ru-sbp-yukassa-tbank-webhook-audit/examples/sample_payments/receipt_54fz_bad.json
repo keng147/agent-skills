@@ -1,0 +1,33 @@
+{
+  "amount": {
+    "value": "5500.00",
+    "currency": "RUB"
+  },
+  "capture": true,
+  "description": "Заказ #1042",
+  "receipt": {
+    "customer": {},
+    "items": [
+      {
+        "description": "Кроссовки кожаные мужские",
+        "quantity": "1.00",
+        "amount": {
+          "value": "4999.99",
+          "currency": "RUB"
+        },
+        "vat_code": 18,
+        "payment_subject": "marked"
+      },
+      {
+        "description": "Доставка курьером",
+        "quantity": "1.00",
+        "amount": {
+          "value": "500.00",
+          "currency": "RUB"
+        },
+        "vat_code": 4,
+        "payment_mode": "full_payment"
+      }
+    ]
+  }
+}

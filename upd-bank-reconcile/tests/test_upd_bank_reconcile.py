@@ -118,3 +118,34 @@ def test_missing_required_column_exits_with_code_1(tmp_path: Path):
 
     with pytest.raises(ValueError):
         rec.load_documents(bad_docs)
+
+
+def test_doc_ref_regex_word_boundaries_single_digit_and_dash_placeholders(tmp_path: Path):
+    assert rec.extract_doc_refs("Оплата по счету № 5 от 01.03.2026") == ["5"]
+    assert rec.extract_doc_refs("УПД № 1") == ["1"]
+    assert rec.extract_doc_refs("УПД-1") == ["1"]
+    assert rec.extract_doc_refs("Оплата по счёту 7") == ["7"]
+    assert rec.extract_doc_refs("инв. 42 и дог. 9/2026") == ["42", "9/2026"]
+    assert rec.extract_doc_refs("Оплата по контракту поставки") == []
+
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert rec.parse_decimal(token, default_zero=True) == Decimal("0.00")
+
+    docs_csv = tmp_path / "docs_dash.csv"
+    bank_csv = tmp_path / "bank_dash.csv"
+    docs_csv.write_text("Номер;Дата;Контрагент;ИНН;Сумма\nСЧ-5;01.03.2026;ООО Альфа;7701112233;1000,00\n", encoding="utf-8")
+    bank_csv.write_text(
+        "П/П;Дата;Контрагент;ИНН;Кредит;Дебет;Назначение\n"
+        "10;02.03.2026;ООО Альфа;7701112233;1000,00;\u2014;Оплата по счету № 5\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_dash"
+    assert rec.main(["--docs", str(docs_csv), "--bank", str(bank_csv), "--out-dir", str(out_dir)]) == 0
+    data = json.loads((out_dir / "reconciliation.json").read_text(encoding="utf-8"))
+    assert data["summary"]["matched_groups"] == 1
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"corrupt xlsx bytes")
+    assert rec.main(["--docs", str(corrupt), "--bank", str(bank_csv), "--out-dir", str(tmp_path / "out_bad")]) == 1
+    assert rec.main(["--help"]) == 0
+    assert rec.main(["--nonexistent-bad-flag"]) == 1

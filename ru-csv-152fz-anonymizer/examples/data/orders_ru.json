@@ -1,0 +1,32 @@
+{
+  "export_source": "demo_crm",
+  "orders": [
+    {
+      "order_id": "ORD-9001",
+      "client_inn": "771234567859",
+      "client_phone": "89161112233",
+      "client_email": "p.ivanov@demo-company.ru",
+      "card_number": "2200700112345672",
+      "amount_rub": 45900,
+      "comment": "Доставка клиенту Иванов Петр Сергеевич, запасной контакт +79161112233"
+    },
+    {
+      "order_id": "ORD-9002",
+      "client_inn": "781234567943",
+      "client_phone": "+7 (921) 222-33-44",
+      "client_email": "e.petrova@demo-company.ru",
+      "card_number": "2202200223456789",
+      "amount_rub": 12850,
+      "comment": "Оплата по договору, клиент Петрова Елена Викторовна"
+    },
+    {
+      "order_id": "ORD-9003",
+      "client_inn": "7707083893",
+      "client_phone": "+79033334455",
+      "client_email": "a.sidorov@demo-company.ru",
+      "card_number": "2200150334567895",
+      "amount_rub": 89000,
+      "comment": "Юрлицо ИНН 7707083893, менеджер Сидоров Андрей Олегович"
+    }
+  ]
+}

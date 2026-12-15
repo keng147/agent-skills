@@ -159,3 +159,28 @@ def test_csv_formula_injection_is_neutralized(tmp_path: Path) -> None:
     assert ar.main(["--responses", str(resp_csv), "--out-dir", str(out_dir)]) == 0
     csv_text = (out_dir / "recruitment_candidates.csv").read_text(encoding="utf-8-sig")
     assert "'=CMD|" in csv_text
+
+
+def test_dash_and_text_salary_placeholders_and_cli_contract(tmp_path: Path) -> None:
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert ar.parse_decimal(token, default_zero=True) == Decimal("0.00")
+    for salary_token in ("не указана", "по договоренности", "По договорённости", "n/a", "N/A", "\u2014", "\u2013", "-"):
+        assert ar.parse_salary_expectation(salary_token) is None
+
+    resp_csv = tmp_path / "resp_salary.csv"
+    resp_csv.write_text(
+        "candidate_id;source;full_name;city;phone;email;vacancy;work_history;skills;salary_expectation;contact_opened\n"
+        "HH-1;hh.ru;Иванов Иван;Москва;+79991112233;a@b.ru;Sales;2021-01..2025-12;B2B;не указана;no\n"
+        "HH-2;hh.ru;Петров Петр;Москва;+79991112234;c@b.ru;Sales;2021-01..2025-12;B2B;по договоренности;no\n"
+        "HH-3;hh.ru;Сидоров Сидор;Москва;+79991112235;d@b.ru;Sales;2021-01..2025-12;B2B;n/a;no\n"
+        "HH-4;hh.ru;Кузнецов Олег;Москва;+79991112236;e@b.ru;Sales;2021-01..2025-12;B2B;\u2014;no\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out_salary"
+    assert ar.main(["--responses", str(resp_csv), "--max-salary", "100000", "--out-dir", str(out_dir)]) == 0
+    rep = json.loads((out_dir / "recruitment_audit.json").read_text(encoding="utf-8"))
+    assert rep["summary"]["total_candidates"] == 4
+    assert all(c["salary_expectation_rub"] == "0.00" for c in rep["candidates"])
+
+    assert ar.main(["--help"]) == 0
+    assert ar.main(["--nonexistent-bad-flag"]) == 1

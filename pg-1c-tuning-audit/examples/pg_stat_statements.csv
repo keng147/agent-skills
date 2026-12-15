@@ -1,0 +1,5 @@
+queryid,calls,total_exec_time,mean_exec_time,shared_blks_hit,shared_blks_read,temp_blks_written,query
+100001,420,98450.25,234.41,120000,15000,2450,"SELECT T1._Period, T1._Fld1234 FROM _AccumRgT5678 T1 INNER JOIN pg_temp.tt12 T2 ON T1._Fld100 = T2._Q_000_F_000"
+100002,1500,45120.80,30.08,85000,12000,0,"SELECT _IDRRef, _Date_Time FROM _Document412 WHERE _Posted = true AND _Fld901 = $1"
+100003,8200,1240.50,0.15,995000,1200,0,"SELECT _IDRRef, _Description FROM _Reference128 WHERE _IDRRef = $1"
+100004,95,18200.00,191.58,42000,1000,640,"SELECT T1._Fld202 FROM _InfoRg9012 T1 ORDER BY T1._Period DESC"

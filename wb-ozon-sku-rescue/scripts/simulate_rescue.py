@@ -7,15 +7,19 @@ import csv
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 QUANT = Decimal("0.01")
@@ -128,7 +132,7 @@ def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -161,9 +165,14 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl.")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -175,6 +184,8 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
                     continue
                 records.append({headers[i]: (row[i] if i < len(row) else None) for i in range(len(headers))})
             return headers, records, "xlsx"
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
         finally:
             wb.close()
 
@@ -684,29 +695,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=Path("sku_rescue_out"), help="Папка для отчётов")
     parser.add_argument("--marketplace", type=str, default="auto", choices=("auto", "wb", "ozon"))
     parser.add_argument("--tax-mode", type=str, default="usn_income", choices=("usn_income", "usn_profit", "none"))
-    parser.add_argument("--tax-rate", type=str, default="6.0", help="Ставка налога в %")
-    parser.add_argument("--target-margin", type=str, default="15.0", help="Целевая чистая маржа в %")
+    parser.add_argument("--tax-rate", type=str, default="6.0", help="Ставка налога в %%")
+    parser.add_argument("--target-margin", type=str, default="15.0", help="Целевая чистая маржа в %%")
     parser.add_argument("--report-cols", type=str, help="Маппинг колонок отчёта")
     parser.add_argument("--cogs-cols", type=str, help="Маппинг колонок COGS")
     parser.add_argument("--xlsx", action="store_true", help="Сохранить sku_rescue.xlsx")
     parser.add_argument("--strict", action="store_true", help="Код выхода 2 при проблемных SKU или пропусках COGS")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
-    buckets, report_fmt = load_report(
-        args.report,
-        overrides=parse_override_map(args.report_cols),
-        default_marketplace=args.marketplace,
-    )
-    cogs_catalog, cogs_fmt = load_cogs(args.cogs, overrides=parse_override_map(args.cogs_cols))
+    try:
+        buckets, report_fmt = load_report(
+            args.report,
+            overrides=parse_override_map(args.report_cols),
+            default_marketplace=args.marketplace,
+        )
+        cogs_catalog, cogs_fmt = load_cogs(args.cogs, overrides=parse_override_map(args.cogs_cols))
 
-    report = simulate_sku_rescue(
-        buckets,
-        cogs_catalog,
-        tax_mode=args.tax_mode,
-        tax_rate=abs(parse_decimal(args.tax_rate)),
-        target_margin=abs(parse_decimal(args.target_margin)),
-    )
-    write_outputs(report, args.out_dir, report_fmt, cogs_fmt, args.xlsx)
+        report = simulate_sku_rescue(
+            buckets,
+            cogs_catalog,
+            tax_mode=args.tax_mode,
+            tax_rate=abs(parse_decimal(args.tax_rate)),
+            target_margin=abs(parse_decimal(args.target_margin)),
+        )
+        write_outputs(report, args.out_dir, report_fmt, cogs_fmt, args.xlsx)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"SKU rescue simulation failed: {exc}", file=sys.stderr)
+        return 1
     s = report["summary"]
     print(
         f"SKUs: {s['sku_count']}, StructuralLoss: {s['structural_loss_count']}, "

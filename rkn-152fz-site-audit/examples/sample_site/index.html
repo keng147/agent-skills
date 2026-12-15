@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Пример корпоративного сайта</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
+  <link rel="stylesheet" href="styles/main.css">
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-DEMO12345"></script>
+  <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+</head>
+<body>
+  <header>
+    <h1>ООО "Демо Логистика"</h1>
+  </header>
+
+  <main>
+    <section class="video">
+      <iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="О компании"></iframe>
+    </section>
+
+    <section class="lead-form">
+      <h2>Оставить заявку</h2>
+      <form action="/api/lead" method="post">
+        <label>ФИО <input type="text" name="fio" placeholder="Иванов Иван"></label>
+        <label>Телефон <input type="tel" name="phone" placeholder="+7 (999) 000-00-00"></label>
+        <label>Email <input type="email" name="email" placeholder="user@example.ru"></label>
+        <button type="submit">Отправить</button>
+      </form>
+    </section>
+
+    <section class="subscribe-form">
+      <h2>Подписка на рассылку</h2>
+      <form action="/api/subscribe" method="post">
+        <input type="email" name="email" placeholder="Ваш email">
+        <label>
+          <input type="checkbox" name="consent" checked>
+          Я даю согласие на обработку моих данных
+        </label>
+        <button type="submit">Подписаться</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+  <script src="js/analytics.js"></script>
+</body>
+</html>

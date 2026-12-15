@@ -1,4 +1,4 @@
-# wb-ozon-unit-profit — Расчёт реальной прибыли и юнит-экономики WB / Ozon
+# wb-ozon-unit-profit - Расчёт реальной прибыли и юнит-экономики WB / Ozon
 
 Детерминированный навык (Agent Skill) и Python CLI для селлеров Wildberries и Ozon. Считает реальную чистую прибыль по каждому SKU из выгрузок отчётов реализации (CSV/XLSX) с учётом комиссий, прямой и обратной логистики, возвратов, хранения, эквайринга, штрафов, рекламы (ДРР), себестоимости, упаковки и налогов (УСН).
 
@@ -17,12 +17,12 @@
 ## Быстрый старт
 
 ```bash
-python scripts/calc_profit.py ^
-  --report examples/mp_realization_report.csv ^
-  --cogs examples/sku_cogs.csv ^
-  --tax-mode usn_income ^
-  --tax-rate 6.0 ^
-  --out-dir out_example ^
+python scripts/calc_profit.py \
+  --report examples/mp_realization_report.csv \
+  --cogs examples/sku_cogs.csv \
+  --tax-mode usn_income \
+  --tax-rate 6.0 \
+  --out-dir out_example \
   --xlsx
 ```
 
@@ -34,4 +34,4 @@ python scripts/calc_profit.py ^
 - **Ограничения:** работает локально с файлами выгрузок (не ходит по API WB/Ozon); не заменяет бухгалтерскую или налоговую отчётность.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

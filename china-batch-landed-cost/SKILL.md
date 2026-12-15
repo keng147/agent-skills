@@ -25,7 +25,7 @@ compatibility: "Python 3.10+ (stdlib для CSV/JSON/Markdown; openpyxl опци
    Основные флаги:
    - `--allocation auto|weight|volume|value|qty` (по умолчанию `auto`: вес -> объём -> стоимость инвойса -> штуки)
    - `--export-mode auto|latest|weighted|remaining|max` (по умолчанию `auto`: взвешенная по остаткам партий, если есть колонка `Остаток шт`, иначе последняя партия)
-   - `--drift-threshold-pct 5.0` (порог отклонения в % для статуса `stale_understated` или `batch_cost_spike`)
+   - `--drift-threshold-pct 5.0` (порог отклонения в % для флага `stale_understated` или `batch_cost_spike`)
    - `--strict` (вернуть код выхода `2`, если найдено занижение старой COGS или скачок между партиями)
 3. Проверьте `landed_cost_report.md` и `landed_cost_report.json`.
 4. Передайте сгенерированный `<папка>/sku_cogs.csv` в `wb-ozon-unit-profit` или `wb-ozon-sku-rescue`. Локальная упаковка РФ вынесена в отдельную колонку `Упаковка`, поэтому двойного счёта не возникает.

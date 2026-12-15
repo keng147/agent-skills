@@ -1,0 +1,7 @@
+database,table,partition,active,active_parts,rows,bytes_on_disk
+analytics,raw_events,202601,1,62,4500000,6442450944
+analytics,raw_events,202602,1,48,3800000,5368709120
+analytics,raw_events,202603,1,210,12000000,16106127360
+analytics,raw_events,202603,0,15,500000,536870912
+analytics,clean_payments,202601,1,12,2500000,1073741824
+analytics,clean_payments,202602,1,14,2700000,1181116006

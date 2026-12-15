@@ -97,7 +97,7 @@ def test_xlsx_input_and_csv_formula_injection_safety(tmp_path: Path):
         rows = list(csv.DictReader(f, delimiter=";"))
     assert rows[0]["campaign"].startswith("'@CMD()")
     assert rows[0]["query"].startswith("'+купить двери")
-    assert ad.csv_safe("=HYPERLINK("http://evil")").startswith("'=")
+    assert ad.csv_safe("=HYPERLINK(\"http://evil\")").startswith("'=")
 
 
 def test_duplicate_queries_and_aggregation(tmp_path: Path):
@@ -185,3 +185,14 @@ def test_full_phrase_seed_conflict_routed_to_review_phrases(tmp_path: Path):
     md_text = (out_dir / "direct_audit.md").read_text(encoding="utf-8")
     assert "Полные фразы с пересечением по эталонам" in md_text
     assert "`купить окна пвх`" in md_text
+
+
+def test_dash_placeholders_corrupt_xlsx_and_cli_contract(tmp_path: Path):
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert ad.parse_decimal(token, default_zero=True) == Decimal("0.00")
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"corrupt zip")
+    assert ad.main(["--report", str(corrupt), "--out-dir", str(tmp_path / "out_bad")]) == 1
+    assert ad.main(["--help"]) == 0
+    assert ad.main(["--nonexistent-bad-flag"]) == 1

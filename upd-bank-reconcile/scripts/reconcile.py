@@ -9,16 +9,20 @@ import itertools
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 QUANT = Decimal("0.01")
@@ -47,8 +51,9 @@ BANK_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 DOC_REF_RE = re.compile(
-    r"(?:счет(?:а|у|е)?(?:-фактур[аые])?|сч\.?|упд|акт(?:а|у|е)?|накладн(?:ая|ой|ую)|тн|торг-12|договор(?:а|у|е)?|№|#)\s*"
-    r"(?:№|#)?\s*([a-zа-яё0-9][a-zа-яё0-9\-/]{1,24})",
+    r"(?:\b(?:сч[её]т(?:а|у|е)?(?:-фактур[аыеу])?|сч|упд|акт(?:а|у|е)?|инв(?:ойс(?:а|у|е)?)?|накладн(?:ая|ой|ую)|тн|торг-12|дог(?:овор(?:а|у|е)?)?)\b\.?|№|#)"
+    r"\s*(?:[-:]\s*)?(?:№|#)?\s*"
+    r"(?=[A-Za-zА-Яа-яЁё0-9/-]*\d)([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9/-]{0,24})",
     re.IGNORECASE,
 )
 
@@ -115,7 +120,7 @@ def normalize_counterparty(name: Any) -> str:
 def normalize_doc_ref(value: Any) -> str:
     text = str(value or "").strip().casefold()
     text = text.replace("№", "")
-    text = re.sub(r"^(упд|сч|счет|акт|торг-12|тн)\s*[-:]?\s*", "", text)
+    text = re.sub(r"^(упд|сч|счет|счёт|акт|инв|дог|торг-12|тн)\s*[-:]?\s*", "", text)
     text = re.sub(r"[\s]+", "", text)
     return text.lstrip("0") or text
 
@@ -129,8 +134,10 @@ def extract_doc_refs(purpose: str) -> list[str]:
     return refs
 
 
-def parse_decimal(value: Any) -> Decimal:
+def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
     if value is None or (isinstance(value, str) and not value.strip()):
+        if default_zero:
+            return Decimal("0.00")
         raise ValueError("пустое числовое значение")
     if isinstance(value, (int, float, Decimal)):
         return Decimal(str(value)).quantize(QUANT, rounding=ROUND_HALF_UP)
@@ -142,6 +149,10 @@ def parse_decimal(value: Any) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
+        if default_zero:
+            return Decimal("0.00")
+        raise ValueError(f"некорректная сумма: {value!r}")
     if "," in text and "." in text:
         if text.rfind(",") > text.rfind("."):
             text = text.replace(".", "").replace(",", ".")
@@ -194,9 +205,14 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (установите: pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -209,6 +225,8 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
                 rec = {headers[i]: (row[i] if i < len(row) else None) for i in range(len(headers))}
                 records.append(rec)
             return headers, records, "xlsx"
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
         finally:
             wb.close()
 
@@ -355,8 +373,8 @@ def load_bank(path: Path, col_overrides: dict[str, str] | None = None) -> tuple[
                     direction = "outgoing" if signed < 0 else "incoming"
                 raw_amt = abs(signed)
             else:
-                credit_val = parse_decimal(row.get(cols["credit"])) if "credit" in cols and str(row.get(cols["credit"], "") or "").strip() else Decimal("0.00")
-                debit_val = parse_decimal(row.get(cols["debit"])) if "debit" in cols and str(row.get(cols["debit"], "") or "").strip() else Decimal("0.00")
+                credit_val = parse_decimal(row.get(cols["credit"]), default_zero=True) if "credit" in cols and str(row.get(cols["credit"], "") or "").strip() else Decimal("0.00")
+                debit_val = parse_decimal(row.get(cols["debit"]), default_zero=True) if "debit" in cols and str(row.get(cols["debit"], "") or "").strip() else Decimal("0.00")
                 if credit_val > 0 and debit_val == 0:
                     raw_amt = credit_val
                     direction = "incoming"
@@ -735,7 +753,7 @@ def render_markdown(report: dict[str, Any], docs_fmt: str, bank_fmt: str) -> str
         for d in report["unmatched_docs"]:
             lines.append(
                 f"| {d['row']} | {d['doc_type']} {d['doc_number']} | {d['doc_date'] or 'б/д'} | "
-                f"{d['counterparty']} | {d['inn'] or '—'} | {d['amount']} |"
+                f"{d['counterparty']} | {d['inn'] or '-'} | {d['amount']} |"
             )
         lines.append("")
 
@@ -749,7 +767,7 @@ def render_markdown(report: dict[str, Any], docs_fmt: str, bank_fmt: str) -> str
         for p in report["unmatched_payments"]:
             lines.append(
                 f"| {p['row']} | {p['payment_number']} | {p['pay_date'] or 'б/д'} | "
-                f"{p['counterparty']} | {p['inn'] or '—'} | {p['amount']} | {p['purpose']} |"
+                f"{p['counterparty']} | {p['inn'] or '-'} | {p['amount']} | {p['purpose']} |"
             )
         lines.append("")
 
@@ -877,31 +895,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bank-cols", type=str, help="Маппинг колонок выписки: field=ColName,...")
     parser.add_argument("--xlsx", action="store_true", help="Сохранить также reconciliation.xlsx")
     parser.add_argument("--strict", action="store_true", help="Вернуть код 2 при наличии расхождений или аномалий")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
-    tol = abs(parse_decimal(args.tolerance))
-    docs_map = parse_override_map(args.docs_cols)
-    bank_map = parse_override_map(args.bank_cols)
+    try:
+        tol = abs(parse_decimal(args.tolerance))
+        docs_map = parse_override_map(args.docs_cols)
+        bank_map = parse_override_map(args.bank_cols)
 
-    docs, doc_warnings, docs_fmt = load_documents(args.docs, docs_map)
-    payments, bank_warnings, bank_fmt = load_bank(args.bank, bank_map)
+        docs, doc_warnings, docs_fmt = load_documents(args.docs, docs_map)
+        payments, bank_warnings, bank_fmt = load_bank(args.bank, bank_map)
 
-    report = reconcile(
-        docs,
-        payments,
-        tolerance=tol,
-        max_days=args.max_days,
-        initial_warnings=doc_warnings + bank_warnings,
-    )
-    report["metadata"] = {
-        "docs_file": str(args.docs),
-        "bank_file": str(args.bank),
-        "docs_format": docs_fmt,
-        "bank_format": bank_fmt,
-        "tolerance": str(tol),
-        "max_days": args.max_days,
-    }
-    written = write_outputs(report, args.out_dir, docs_fmt, bank_fmt, args.xlsx)
+        report = reconcile(
+            docs,
+            payments,
+            tolerance=tol,
+            max_days=args.max_days,
+            initial_warnings=doc_warnings + bank_warnings,
+        )
+        report["metadata"] = {
+            "docs_file": str(args.docs),
+            "bank_file": str(args.bank),
+            "docs_format": docs_fmt,
+            "bank_format": bank_fmt,
+            "tolerance": str(tol),
+            "max_days": args.max_days,
+        }
+        written = write_outputs(report, args.out_dir, docs_fmt, bank_fmt, args.xlsx)
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Reconciliation failed: {exc}", file=sys.stderr)
+        return 1
     s = report["summary"]
     print(
         f"Docs: {s['total_docs']} ({s['docs_total_amount']}), "

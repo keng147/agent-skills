@@ -157,3 +157,31 @@ def test_empty_feed_code_306_and_expired_date_end_3007(tmp_path: Path):
     by_id = {a["id"]: a["issue_codes"] for a in dated_data["ads"]}
     assert "expired_date_end_3007" in by_id["EXP-1"]
     assert "invalid_date_range" in by_id["REV-2"]
+
+
+def test_avito_checker_url_ssrf_validation_corrupt_xlsx_and_cli_contract(tmp_path: Path):
+    assert af.validate_avito_checker_url("https://www.avito.ru/autoload/xml_checker") == "https://www.avito.ru/autoload/xml_checker"
+    assert af.validate_avito_checker_url("https://avito.ru/autoload/xml_checker") == "https://avito.ru/autoload/xml_checker"
+
+    xml_path = tmp_path / "ok.xml"
+    xml_path.write_text('<?xml version="1.0" encoding="utf-8"?><Ads formatVersion="3"></Ads>', encoding="utf-8")
+    for bad_url in (
+        "file:///etc/passwd",
+        "http://169.254.169.254/latest/meta-data",
+        "http://localhost:8080/check",
+        "http://www.avito.ru/autoload/xml_checker",
+        "https://evil-avito.ru/autoload/xml_checker",
+        "https://avito.ru.attacker.example/check",
+    ):
+        assert af.main([
+            "--feed", str(xml_path),
+            "--avito-xml-check",
+            "--avito-checker-url", bad_url,
+            "--out-dir", str(tmp_path / "out_ssrf"),
+        ]) == 1
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"not a zip archive")
+    assert af.main(["--feed", str(corrupt), "--out-dir", str(tmp_path / "out_corrupt")]) == 1
+    assert af.main(["--help"]) == 0
+    assert af.main(["--nonexistent-bad-flag"]) == 1

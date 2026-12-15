@@ -1,0 +1,14 @@
+name: example_shop_app
+description: Sample cross-platform mobile app for 152-FZ audit demo.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_analytics: ^11.2.1
+  adjust_sdk: ^4.38.1
+  mixpanel_flutter: ^2.3.1

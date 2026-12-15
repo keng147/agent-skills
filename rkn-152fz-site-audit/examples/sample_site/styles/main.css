@@ -1,0 +1,14 @@
+@import url("https://fonts.gstatic.com/s/inter/v12/inter.woff2");
+
+body {
+  font-family: "Inter", sans-serif;
+  margin: 0;
+  padding: 24px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+}

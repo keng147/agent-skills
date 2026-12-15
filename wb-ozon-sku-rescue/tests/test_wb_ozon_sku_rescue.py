@@ -90,3 +90,15 @@ def test_csv_formula_injection_safety(tmp_path: Path):
     with (out / "sku_rescue.csv").open("r", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f, delimiter=";"))
     assert rows[0]["title"].startswith("'=HYPERLINK")
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path):
+    assert sr.main(["--help"]) == 0
+    assert sr.main(["--nonexistent-bad-flag"]) == 1
+
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert sr.parse_decimal(token, default_zero=True) == Decimal("0.00")
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"not a valid zip file")
+    assert sr.main(["--report", str(corrupt), "--out-dir", str(tmp_path / "out_corrupt")]) == 1

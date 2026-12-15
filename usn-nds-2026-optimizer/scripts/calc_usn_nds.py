@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import re
 import sys
+import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -16,8 +17,10 @@ from typing import Any
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = Exception
 
 
 QUANT = Decimal("0.01")
@@ -79,7 +82,7 @@ def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -142,9 +145,14 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+            raise ValueError(f"Не удалось открыть XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"В XLSX-файле отсутствует активный лист: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -229,7 +237,7 @@ def resolve_columns(
 
 def load_kudir(
     path: Path,
-    standard_vat_rate: Decimal = Decimal("20.00"),
+    standard_vat_rate: Decimal = Decimal("22.00"),
     col_overrides: dict[str, str] | None = None,
 ) -> tuple[list[KudirOp], dict[str, Any]]:
     headers, records, source_meta = read_table(path)
@@ -272,7 +280,7 @@ def analyze_usn_nds(
     usn_income_rate: Decimal = Decimal("6.00"),
     usn_profit_rate: Decimal = Decimal("15.00"),
     min_tax_rate: Decimal = Decimal("1.00"),
-    standard_vat_rate: Decimal = Decimal("20.00"),
+    standard_vat_rate: Decimal = Decimal("22.00"),
 ) -> dict[str, Any]:
     by_month: dict[str, dict[str, Decimal]] = defaultdict(
         lambda: {"income": ZERO, "expense": ZERO, "input_vat": ZERO}
@@ -346,7 +354,7 @@ def analyze_usn_nds(
         ("vat_0", "НДС 0% (Освобождение)", ZERO, False),
         ("vat_5", "НДС 5% (без вычета)", Decimal("5.00"), False),
         ("vat_7", "НДС 7% (без вычета)", Decimal("7.00"), False),
-        ("vat_20", f"НДС {standard_vat_rate:g}% (с вычетом входящего НДС)", standard_vat_rate, True),
+        ("vat_22", f"НДС {standard_vat_rate:g}% (с вычетом входящего НДС)", standard_vat_rate, True),
     ]
     usn_configs = [
         ("usn_6", f"УСН {usn_income_rate:g}% (Доходы)"),
@@ -507,14 +515,14 @@ def write_outputs(result: dict[str, Any], out_dir: Path, write_xlsx: bool = Fals
         f"- Месяц превышения 272,5 млн ₽ (5%→7% НДС): **{th['vat_272_5m_crossed_month'] or 'не превышен'}**",
         f"- Месяц превышения 490,5 млн ₽ (лимит УСН): **{th['usn_490_5m_crossed_month'] or 'не превышен'}**",
         f"- Рекомендованный режим: **{s['recommended_regime_id'] or 'ОСНО (лимит УСН превышен)'}**"
-        + (f" — итого налогов **{s['recommended_total_tax']} ₽** (экономия до **{s['max_savings_vs_worst_eligible']} ₽**)" if s["recommended_regime_id"] else ""),
+        + (f" - итого налогов **{s['recommended_total_tax']} ₽** (экономия до **{s['max_savings_vs_worst_eligible']} ₽**)" if s["recommended_regime_id"] else ""),
         "",
         "## Помесячная динамика доходов",
         "| Месяц | Доход | Расход | Входящий НДС | Нарастающий доход | События |",
         "|---|---:|---:|---:|---:|---|",
     ]
     for m in result["monthly"]:
-        ev = ", ".join(m["events"]) if m["events"] else "—"
+        ev = ", ".join(m["events"]) if m["events"] else "-"
         md_lines.append(
             f"| {m['month']} | {m['income']} | {m['expense']} | {m['input_vat']} | {m['cumulative_income']} | {ev} |"
         )
@@ -544,19 +552,22 @@ def write_outputs(result: dict[str, Any], out_dir: Path, write_xlsx: bool = Fals
         if openpyxl is None:
             raise RuntimeError("Для записи .xlsx требуется пакет openpyxl.")
         wb = openpyxl.Workbook()
-        ws1 = wb.active
-        ws1.title = "Regimes"
-        ws1.append(fieldnames)
-        for r in result["regimes"]:
-            ws1.append([csv_safe(r[k]) for k in fieldnames])
-        ws2 = wb.create_sheet("Monthly")
-        m_cols = ["month", "income", "expense", "input_vat", "cumulative_income", "cumulative_expense", "events"]
-        ws2.append(m_cols)
-        for m in result["monthly"]:
-            ws2.append([csv_safe(", ".join(m[k]) if isinstance(m[k], list) else m[k]) for k in m_cols])
-        xlsx_path = out_dir / "usn_nds_report.xlsx"
-        wb.save(xlsx_path)
-        created.append(xlsx_path)
+        try:
+            ws1 = wb.active
+            ws1.title = "Regimes"
+            ws1.append(fieldnames)
+            for r in result["regimes"]:
+                ws1.append([csv_safe(r[k]) for k in fieldnames])
+            ws2 = wb.create_sheet("Monthly")
+            m_cols = ["month", "income", "expense", "input_vat", "cumulative_income", "cumulative_expense", "events"]
+            ws2.append(m_cols)
+            for m in result["monthly"]:
+                ws2.append([csv_safe(", ".join(m[k]) if isinstance(m[k], list) else m[k]) for k in m_cols])
+            xlsx_path = out_dir / "usn_nds_report.xlsx"
+            wb.save(xlsx_path)
+            created.append(xlsx_path)
+        finally:
+            wb.close()
 
     return created
 
@@ -567,10 +578,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out-dir", default="usn_nds_out", help="Каталог для сохранения отчётов")
     p.add_argument("--kudir-cols", default=None, help="Ручной маппинг колонок: date=Дата,op_type=Тип,amount=Сумма")
     p.add_argument("--prev-year-income", default="0", help="Доход за предыдущий год в рублях")
-    p.add_argument("--usn-income-rate", default="6.0", help="Ставка УСН Доходы (%)")
-    p.add_argument("--usn-profit-rate", default="15.0", help="Ставка УСН Доходы-Расходы (%)")
-    p.add_argument("--min-tax-rate", default="1.0", help="Минимальный налог УСН 15% (%)")
-    p.add_argument("--standard-vat-rate", default="20.0", help="Общеустановленная ставка НДС с вычетом (%)")
+    p.add_argument("--usn-income-rate", default="6.0", help="Ставка УСН Доходы (%%)")
+    p.add_argument("--usn-profit-rate", default="15.0", help="Ставка УСН Доходы-Расходы (%%)")
+    p.add_argument("--min-tax-rate", default="1.0", help="Минимальный налог УСН 15%% (%%)")
+    p.add_argument("--standard-vat-rate", default="22.0", help="Общеустановленная ставка НДС с вычетом (%%)")
     p.add_argument("--xlsx", action="store_true", help="Сохранить также usn_nds_report.xlsx")
     p.add_argument("--strict", action="store_true", help="Вернуть код 2 при превышении любого порога УСН/НДС")
     return p
@@ -578,7 +589,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         prev_inc = parse_decimal(args.prev_year_income, default_zero=True)
         usn_inc_rate = parse_decimal(args.usn_income_rate)

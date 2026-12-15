@@ -128,3 +128,14 @@ def test_missing_sku_column_raises(tmp_path: Path):
     bad.write_text("Выручка;Комиссия\n1000;200\n", encoding="utf-8")
     with pytest.raises(ValueError):
         cp.load_report(bad)
+
+
+def test_dash_placeholders_corrupt_xlsx_and_cli_contract(tmp_path: Path):
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert cp.parse_decimal(token, default_zero=True) == Decimal("0.00")
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"corrupt zip")
+    assert cp.main(["--report", str(corrupt), "--out-dir", str(tmp_path / "out_bad")]) == 1
+    assert cp.main(["--help"]) == 0
+    assert cp.main(["--nonexistent-bad-flag"]) == 1

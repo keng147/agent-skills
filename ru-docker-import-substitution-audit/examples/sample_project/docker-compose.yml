@@ -1,0 +1,13 @@
+version: "3.9"
+services:
+  api:
+    image: ghcr.io/example-org/billing-api:latest
+    privileged: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - API_TOKEN=gv_live_token_99887766
+      - APP_ENV=production
+  worker:
+    image: centos:7
+    user: root

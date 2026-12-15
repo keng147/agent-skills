@@ -110,3 +110,19 @@ def test_missing_required_column_raises(tmp_path: Path):
     bad.write_text("Сотрудник;Месяц;Начислено\nИванов;2026-01;50000\n", encoding="utf-8")
     with pytest.raises(ValueError):
         ap.load_register(bad)
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path, capsys):
+    assert ap.main(["--help"]) == 0
+    assert ap.main(["--nonexistent-bad-flag"]) == 1
+
+    for placeholder in ("-", "\u2014", "\u2013", "--"):
+        assert ap.parse_decimal(placeholder, default_zero=True) == Decimal("0.00")
+        with pytest.raises(ValueError):
+            ap.parse_decimal(placeholder, default_zero=False)
+
+    bad_xlsx = tmp_path / "corrupt.xlsx"
+    bad_xlsx.write_bytes(b"not-a-zip")
+    code = ap.main(["--register", str(bad_xlsx), "--out-dir", str(tmp_path / "out")])
+    assert code == 1
+    assert "Ошибка:" in capsys.readouterr().err

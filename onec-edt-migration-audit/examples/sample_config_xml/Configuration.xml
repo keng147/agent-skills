@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.10">
+  <Configuration uuid="11111111-2222-3333-4444-555555555555">
+    <Properties>
+      <Name>СинтетическаяКонфигурация</Name>
+      <CompatibilityMode>Version8_3_12</CompatibilityMode>
+      <ModalityUseMode>Use</ModalityUseMode>
+    </Properties>
+    <ChildObjects>
+      <CommonModule>ОбщийМодульУстаревший</CommonModule>
+      <Catalog>Контрагенты</Catalog>
+      <Document>НесуществующийДокумент</Document>
+    </ChildObjects>
+  </Configuration>
+</MetaDataObject>

@@ -270,7 +270,7 @@ def analyze_bsl_text(text: str, rel_file: str) -> list[Finding]:
                     procedure=proc_name,
                     message="Использование 'ВЫБРАТЬ *' в запросе",
                     snippet=stripped,
-                    recommendation="Явно перечислите только необходимые поля таблицы — это снижает нагрузку на СУБД и исключает поломку при изменении структуры.",
+                    recommendation="Явно перечислите только необходимые поля таблицы - это снижает нагрузку на СУБД и исключает поломку при изменении структуры.",
                 )
             )
 
@@ -498,7 +498,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         report = audit_target(Path(args.target))
         write_outputs(report, Path(args.out_dir))

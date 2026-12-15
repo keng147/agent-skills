@@ -1,0 +1,6 @@
+2026-12-10 10:14:22.104 MSK [4521] 1c_user@erp_prod LOG:  process 4521 still waiting for ExclusiveLock on tuple (124,18) of relation "_accumrg5678" of database 16384 after 1520.450 ms
+2026-12-10 10:14:25.881 MSK [4588] 1c_user@erp_prod LOG:  process 4588 still waiting for ExclusiveLock on tuple (124,18) of relation "_accumrg5678" of database 16384 after 3240.120 ms
+2026-12-10 10:15:01.019 MSK [4610] 1c_user@erp_prod LOG:  process 4610 still waiting for ShareLock on transaction 98451234 after 2105.000 ms
+2026-12-10 10:16:40.512 MSK [4712] 1c_user@erp_prod ERROR:  deadlock detected
+2026-12-10 10:16:40.512 MSK [4712] 1c_user@erp_prod DETAIL:  Process 4712 waits for ShareLock on transaction 98451901; blocked by process 4715.
+2026-12-10 10:16:40.512 MSK [4712] 1c_user@erp_prod CONTEXT:  while updating tuple (42,7) in relation "_document412"

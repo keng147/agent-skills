@@ -1,4 +1,4 @@
-# smeta-lsr-audit — Аудит локальных смет ЛСР и актов КС-2
+# smeta-lsr-audit - Аудит локальных смет ЛСР и актов КС-2
 
 Детерминированный навык (Agent Skill) и Python CLI для проверки локальных сметных расчётов (ЛСР по ФЕР/ТЕР/ГЭСН) и сверки актов выполненных работ КС-2. Пересчитывает каждую позицию на `Decimal`, находит арифметические расхождения, задвоенные расценки, нулевые/отрицательные объёмы, проверяет НДС и выявляет перерасход объёмов или цен в КС-2 относительно утверждённой сметы.
 
@@ -6,17 +6,17 @@
 - Читает `.csv` (`UTF-8-sig`, `UTF-8`, `CP1251`, `CP866`; разделители `;`, `,`, `\t`) и `.xlsx` (при установленном `openpyxl`).
 - Проверяет построчную формулу `объём × расценка × коэффициент × индекс + НР + СП` и сравнивает с заявленным итогом по строке.
 - Выявляет:
-  - `arithmetic_mismatch` — расхождение пересчитанной и заявленной суммы строки сверх допуска;
-  - `duplicate_rate_code` — повторяющиеся шифры расценок ФЕР/ТЕР/ГЭСН;
-  - `non_positive_qty` — нулевые или отрицательные объёмы;
-  - `negative_price` — отрицательные расценки;
+  - `arithmetic_mismatch` - расхождение пересчитанной и заявленной суммы строки сверх допуска;
+  - `duplicate_rate_code` - повторяющиеся шифры расценок ФЕР/ТЕР/ГЭСН;
+  - `non_positive_qty` - нулевые или отрицательные объёмы;
+  - `negative_price` - отрицательные расценки;
   - при переданном `--ks2`: `ks2_volume_overrun` (превышение объёма), `ks2_price_overrun` (завышение расценки), `ks2_amount_overrun` (перерасход суммы) и `ks2_unplanned_code` (работы в КС-2, отсутствующие в ЛСР).
 - Формирует отчёты `smeta_audit.json`, `smeta_audit.md`, `smeta_audit.csv` и (при `--xlsx`) `smeta_audit.xlsx` с защитой от инъекции формул (`csv_safe`).
 
 ## Быстрый старт
 
 ```bash
-python scripts/audit_smeta.py --smeta examples/smeta_lsr_plan.csv --ks2 examples/ks2_completion_act.csv --vat-rate 20 --out-dir out_example --xlsx
+python scripts/audit_smeta.py --smeta examples/smeta_lsr_plan.csv --ks2 examples/ks2_completion_act.csv --vat-rate 22 --out-dir out_example --xlsx
 ```
 
 На выходе в `out_example/` формируются `smeta_audit.md`, `smeta_audit.json`, `smeta_audit.csv` и `smeta_audit.xlsx`.
@@ -27,4 +27,4 @@ python scripts/audit_smeta.py --smeta examples/smeta_lsr_plan.csv --ks2 examples
 - **Ограничения:** работает локально с выгруженными таблицами; не заменяет государственную экспертизу сметной документации и не обращается к базам ФГИС ЦС.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

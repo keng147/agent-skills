@@ -12,11 +12,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 GS = "\x1d"
@@ -177,31 +180,39 @@ def read_kiz_list(path: Path) -> tuple[list[tuple[int, str]], str]:
         raise FileNotFoundError(f"Файл не найден: {path}")
 
     suffix = path.suffix.lower()
-    if suffix == ".xlsx":
+    if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx установите openpyxl: pip install openpyxl")
-        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
-        raw_headers = next(rows_iter, None)
-        if not raw_headers:
+        try:
+            wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
+        try:
+            ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
+            rows_iter = ws.iter_rows(values_only=True)
+            raw_headers = next(rows_iter, None)
+            if not raw_headers:
+                raise ValueError(f"Пустой XLSX-файл: {path}")
+            headers = [str(h or "").strip() for h in raw_headers]
+            col_idx = 0
+            for i, h in enumerate(headers):
+                if normalize_header(h) in KIZ_COLUMN_ALIASES:
+                    col_idx = i
+                    break
+            items: list[tuple[int, str]] = []
+            for r_idx, row in enumerate(rows_iter, start=2):
+                if not row or col_idx >= len(row) or row[col_idx] is None:
+                    continue
+                val = str(row[col_idx]).strip()
+                if val:
+                    items.append((r_idx, val))
+            return items, "xlsx"
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
+        finally:
             wb.close()
-            raise ValueError(f"Пустой XLSX-файл: {path}")
-        headers = [str(h or "").strip() for h in raw_headers]
-        col_idx = 0
-        for i, h in enumerate(headers):
-            if normalize_header(h) in KIZ_COLUMN_ALIASES:
-                col_idx = i
-                break
-        items: list[tuple[int, str]] = []
-        for r_idx, row in enumerate(rows_iter, start=2):
-            if not row or col_idx >= len(row) or row[col_idx] is None:
-                continue
-            val = str(row[col_idx]).strip()
-            if val:
-                items.append((r_idx, val))
-        wb.close()
-        return items, "xlsx"
 
     text, enc = decode_bytes(path.read_bytes(), path)
     # Split strictly on CR/LF so ASCII GS (\x1d) is never treated as a line break
@@ -385,7 +396,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
     try:
         kiz_path = Path(args.kiz)

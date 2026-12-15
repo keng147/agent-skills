@@ -7,6 +7,7 @@ import csv
 import json
 import re
 import sys
+import zipfile
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
@@ -14,8 +15,10 @@ from typing import Any
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = Exception
 
 
 QUANT = Decimal("0.01")
@@ -96,7 +99,7 @@ def parse_decimal(value: Any, default_zero: bool = False) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -123,9 +126,14 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+            raise ValueError(f"Не удалось открыть XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"В XLSX-файле отсутствует активный лист: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -482,14 +490,17 @@ def write_outputs(result: dict[str, Any], out_dir: Path, write_xlsx: bool = Fals
         if openpyxl is None:
             raise RuntimeError("Для записи .xlsx требуется пакет openpyxl.")
         wb = openpyxl.Workbook()
-        ws = wb.active
-        ws.title = "Payroll_Audit"
-        ws.append(fieldnames)
-        for r in result["employees"]:
-            ws.append([csv_safe(", ".join(r[k]) if isinstance(r[k], list) else r[k]) for k in fieldnames])
-        xlsx_path = out_dir / "payroll_audit.xlsx"
-        wb.save(xlsx_path)
-        created.append(xlsx_path)
+        try:
+            ws = wb.active
+            ws.title = "Payroll_Audit"
+            ws.append(fieldnames)
+            for r in result["employees"]:
+                ws.append([csv_safe(", ".join(r[k]) if isinstance(r[k], list) else r[k]) for k in fieldnames])
+            xlsx_path = out_dir / "payroll_audit.xlsx"
+            wb.save(xlsx_path)
+            created.append(xlsx_path)
+        finally:
+            wb.close()
 
     return created
 
@@ -510,7 +521,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         mrot = parse_decimal(args.mrot)
         ndfl_tol = abs(parse_decimal(args.ndfl_tolerance, default_zero=True))

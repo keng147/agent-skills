@@ -101,3 +101,23 @@ def test_missing_kbk_column_raises(tmp_path: Path):
     bad.write_text("Дата;Период;Тип операции;Сумма\n2026-01-01;2026-01;Начисление;1000\n", encoding="utf-8")
     with pytest.raises(ValueError):
         rec.load_ops(bad, rec.ENS_ALIASES, "description")
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path, capsys):
+    assert rec.main(["--help"]) == 0
+    assert rec.main(["--nonexistent-bad-flag"]) == 1
+
+    for placeholder in ("-", "\u2014", "\u2013", "--"):
+        assert rec.parse_decimal(placeholder, default_zero=True) == Decimal("0.00")
+        with pytest.raises(ValueError):
+            rec.parse_decimal(placeholder, default_zero=False)
+
+    bad_xlsx = tmp_path / "corrupt.xlsx"
+    bad_xlsx.write_bytes(b"not-a-zip")
+    code = rec.main([
+        "--ens", str(bad_xlsx),
+        "--accruals", str(SKILL_DIR / "examples" / "accounting_tax_accruals.csv"),
+        "--out-dir", str(tmp_path / "out"),
+    ])
+    assert code == 1
+    assert "Ошибка:" in capsys.readouterr().err

@@ -1,4 +1,4 @@
-# onec-bsl-audit — Статический аудит кода 1С (BSL / OneScript)
+# onec-bsl-audit - Статический аудит кода 1С (BSL / OneScript)
 
 Детерминированный навык (Agent Skill) и Python CLI для быстрого аудита модулей 1С:Предприятие (`.bsl`, `.os`) на типовые проблемы производительности, надёжности и безопасности.
 
@@ -13,13 +13,13 @@
   - `BSL006` (`high`): вызов серверной процедуры/функции внутри цикла в `&НаКлиенте`;
   - `BSL007` (`critical`): захардкоженные пароли, токены и API-ключи.
 - Формирует структурированные отчёты `bsl_audit.json`, `bsl_audit.md` и `bsl_audit.csv` (с защитой от инъекции формул в CSV).
-- Поддерживает `--strict` (код выхода `2` при наличии `critical`/`high` замечаний) для встраивания в CI/CD.
+- Поддерживает флаг `--strict` (код выхода `2` при наличии `critical`/`high` замечаний) для встраивания в CI/CD.
 
 ## Быстрый старт
 
 ```bash
-python scripts/audit_bsl.py ^
-  --target examples/DocumentModule_BadSample.bsl ^
+python scripts/audit_bsl.py \
+  --target examples/DocumentModule_BadSample.bsl \
   --out-dir examples/sample_output
 ```
 
@@ -31,4 +31,4 @@ python scripts/audit_bsl.py ^
 - **Ограничения:** использует детерминированный лексико-строчный разбор без полноценного AST-парсера 1С и не подключается к информационной базе 1С; рекомендуется использовать совместно с проверкой в Конфигураторе/EDT и SonarQube/BSL Language Server.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

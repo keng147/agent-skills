@@ -193,3 +193,15 @@ def test_pipeline_integration_with_wb_ozon_skills(tmp_path: Path):
     by_sku = {r["sku"]: r for r in rescue_data["skus"]}
     assert by_sku["WB-DRESS-RED"]["structural_loss"] is True
     assert by_sku["OZ-THERMOS-01"]["verdict"] in ("cut_ads", "fix_buyout_or_price", "kill_or_reprice_hard")
+
+
+def test_dash_placeholders_corrupt_xlsx_and_cli_contract(tmp_path: Path):
+    for token in ("-", "\u2014", "\u2013", "--"):
+        assert clc.parse_decimal(token, default_zero=True) == Decimal("0.00")
+        assert clc.parse_optional_decimal(token) is None
+
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"corrupt zip")
+    assert clc.main(["--batches", str(corrupt), "--out-dir", str(tmp_path / "out_bad")]) == 1
+    assert clc.main(["--help"]) == 0
+    assert clc.main(["--nonexistent-bad-flag"]) == 1

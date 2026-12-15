@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "crm-postgres": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-postgres"],
+      "env": {
+        "DATABASE_URL": "postgresql://app_user:Sup3rFakePass99@db.internal:5432/crm_prod",
+        "OPENAI_API_KEY": "sk-fake-demo-mcp-key-1234567890abcdef"
+      }
+    }
+  }
+}

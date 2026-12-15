@@ -1,4 +1,4 @@
-# nginx-incident-log-audit — Разбор инцидентов по access-логам Nginx
+# nginx-incident-log-audit - Разбор инцидентов по access-логам Nginx
 
 Детерминированный навык (Agent Skill) и потоковый Python CLI для быстрого расследования инцидентов по access-логам Nginx (форматы combined/extended с `rt=`/хвостовой задержкой и JSON Lines).
 
@@ -15,8 +15,8 @@
 ## Быстрый старт
 
 ```bash
-python scripts/audit_nginx_logs.py ^
-  --log examples/nginx_access_sample.log ^
+python scripts/audit_nginx_logs.py \
+  --log examples/nginx_access_sample.log \
   --out-dir examples/sample_output
 ```
 
@@ -28,4 +28,4 @@ python scripts/audit_nginx_logs.py ^
 - **Ограничения:** работает локально с файлами логов, не подключается к удалённым серверам и не меняет конфигурацию Nginx/WAF.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

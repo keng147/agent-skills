@@ -1,4 +1,4 @@
-# fz44-bid-margin-audit — Расчёт маржинальности тендера 44-ФЗ и антидемпинга
+# fz44-bid-margin-audit - Расчёт маржинальности тендера 44-ФЗ и антидемпинга
 
 Детерминированный навык (Agent Skill) и Python CLI для тендерных специалистов и поставщиков по 44-ФЗ. По спецификации лота (`CSV`/`XLSX`) рассчитывает реальную чистую прибыль, точку выхода из торгов (`min_viable_bid`) и проверяет срабатывание антидемпинговых мер по **ст. 37 44-ФЗ** (`>= 25%` снижения от НМЦК → `1.5×` обеспечение исполнения контракта).
 
@@ -16,13 +16,13 @@
 ## Быстрый старт
 
 ```bash
-python scripts/audit_tender_bid.py ^
-  --spec examples/fz44_lot_spec.csv ^
-  --bid-drop-pct 10.0 ^
-  --min-margin 12.0 ^
-  --tax-mode usn_income ^
-  --tax-rate 6.0 ^
-  --out-dir out_example ^
+python scripts/audit_tender_bid.py \
+  --spec examples/fz44_lot_spec.csv \
+  --bid-drop-pct 10.0 \
+  --min-margin 12.0 \
+  --tax-mode usn_income \
+  --tax-rate 6.0 \
+  --out-dir out_example \
   --xlsx
 ```
 
@@ -34,4 +34,4 @@ python scripts/audit_tender_bid.py ^
 - **Ограничения:** расчётный инструмент для предварительной оценки экономики лота; не заменяет юридическую проверку контракта и не учитывает индивидуальные штрафы/пени заказчика.
 
 ## Лицензия
-MIT — см. [LICENSE](./LICENSE).
+MIT - см. [LICENSE](./LICENSE).

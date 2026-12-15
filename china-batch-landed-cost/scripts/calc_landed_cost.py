@@ -7,17 +7,21 @@ import csv
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 QUANT = Decimal("0.01")
@@ -117,7 +121,7 @@ def parse_decimal(value: Any, default_zero: bool = False, quantize_2: bool = Tru
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|¥|cny|юан[ейяь]*|кг|kg|м3|cbm|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default_zero:
             return ZERO
         raise ValueError(f"некорректное число: {value!r}")
@@ -141,7 +145,7 @@ def parse_optional_decimal(value: Any) -> Decimal | None:
     if value is None or (isinstance(value, str) and not value.strip()):
         return None
     text = str(value).strip()
-    if text in ("-", "—"):
+    if text in ("-", "\u2014", "\u2013", "--"):
         return None
     return parse_decimal(value, default_zero=False, quantize_2=True)
 
@@ -178,9 +182,14 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
     if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx требуется пакет openpyxl (pip install openpyxl).")
-        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+            wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
         try:
             ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
             rows_iter = ws.iter_rows(values_only=True)
             header_row = next(rows_iter, None)
             if not header_row:
@@ -192,6 +201,8 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
                     continue
                 records.append({headers[i]: (row[i] if i < len(row) else None) for i in range(len(headers))})
             return headers, records, "xlsx"
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
         finally:
             wb.close()
 
@@ -1028,7 +1039,10 @@ def main(argv: list[str] | None = None) -> int:
         help="Вернуть код выхода 2, если найдено занижение старой COGS или скачок между партиями",
     )
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         overrides = parse_override_map(args.map)
         drift_threshold = parse_decimal(args.drift_threshold_pct, default_zero=False)

@@ -46,10 +46,10 @@ def test_examples_end_to_end_crosses_20m_and_compares_regimes(tmp_path: Path):
     by_id = {r["regime_id"]: r for r in data["regimes"]}
     assert by_id["usn_6_vat_0"]["eligible"] is False
     assert by_id["usn_6_vat_5"]["eligible"] is True
-    assert by_id["usn_15_vat_20"]["eligible"] is True
-    # VAT 20% output = 12_300_000 * 20 / 120 = 2_050_000; minus 1_210_000 = 840_000
-    assert by_id["usn_15_vat_20"]["output_vat"] == "2050000.00"
-    assert by_id["usn_15_vat_20"]["vat_payable"] == "840000.00"
+    assert by_id["usn_15_vat_22"]["eligible"] is True
+    # VAT 22% output = 12_300_000 * 22 / 122 = 2_218_032.79; minus 1_210_000 = 1_008_032.79
+    assert by_id["usn_15_vat_22"]["output_vat"] == "2218032.79"
+    assert by_id["usn_15_vat_22"]["vat_payable"] == "1008032.79"
 
     assert (out_dir / "usn_nds_report.md").exists()
     assert (out_dir / "usn_nds_report.csv").exists()
@@ -106,7 +106,7 @@ def test_xlsx_input_and_csv_formula_injection_safety(tmp_path: Path):
     wb.save(xlsx_path)
 
     ops, _ = calc.load_kudir(xlsx_path)
-    assert ops[1].input_vat == Decimal("200000.00")  # 1.2M * 20 / 120
+    assert ops[1].input_vat == Decimal("216393.44")  # 1.2M * 22 / 122
     assert calc.csv_safe("=SUM(A1:A2)").startswith("'=")
     assert calc.csv_safe("+100").startswith("'+")
 
@@ -116,3 +116,19 @@ def test_missing_required_column_raises(tmp_path: Path):
     bad.write_text("Дата;Сумма\n2026-01-01;1000\n", encoding="utf-8")
     with pytest.raises(ValueError):
         calc.load_kudir(bad)
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path, capsys):
+    assert calc.main(["--help"]) == 0
+    assert calc.main(["--nonexistent-bad-flag"]) == 1
+
+    for placeholder in ("-", "\u2014", "\u2013", "--"):
+        assert calc.parse_decimal(placeholder, default_zero=True) == Decimal("0.00")
+        with pytest.raises(ValueError):
+            calc.parse_decimal(placeholder, default_zero=False)
+
+    bad_xlsx = tmp_path / "corrupt.xlsx"
+    bad_xlsx.write_bytes(b"not-a-valid-zip-xlsx")
+    code = calc.main(["--kudir", str(bad_xlsx), "--out-dir", str(tmp_path / "out")])
+    assert code == 1
+    assert "Ошибка:" in capsys.readouterr().err

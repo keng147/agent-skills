@@ -1,0 +1,11 @@
+PODS:
+  - Amplitude (8.17.1)
+  - FBSDKCoreKit (17.0.0)
+  - OneSignalXCFramework (5.2.0)
+
+DEPENDENCIES:
+  - Amplitude
+  - FBSDKCoreKit
+  - OneSignalXCFramework
+
+COCOAPODS: 1.15.2

@@ -155,18 +155,45 @@ def name_city_key(full_name: str, city: str) -> str:
     return f"{n}|{c}"
 
 
+SALARY_EMPTY_TOKENS = {
+    "не указана",
+    "по договоренности",
+    "n/a",
+    "н/д",
+}
+
+
 def parse_decimal(value: Any, default_zero: bool = True) -> Decimal:
     if value is None:
-        return ZERO if default_zero else Decimal("0")
+        if default_zero:
+            return ZERO
+        raise ValueError("Пустое числовое значение")
     raw = str(value).strip()
-    if not raw:
-        return ZERO if default_zero else Decimal("0")
-    cleaned = raw.replace("\xa0", "").replace(" ", "").replace("₽", "").replace("руб.", "").replace("руб", "")
+    if not raw or raw in ("-", "\u2014", "\u2013", "--"):
+        if default_zero:
+            return ZERO
+        raise ValueError(f"Некорректное число: {value!r}")
+    cleaned = raw.replace("\xa0", "").replace("\u202f", "").replace(" ", "").replace("₽", "").replace("руб.", "").replace("руб", "")
     cleaned = cleaned.replace(",", ".")
+    if not cleaned or cleaned in ("-", "\u2014", "\u2013", "--"):
+        if default_zero:
+            return ZERO
+        raise ValueError(f"Некорректное число: {value!r}")
     try:
         return Decimal(cleaned)
     except InvalidOperation as exc:
         raise ValueError(f"Некорректное число: {value!r}") from exc
+
+
+def parse_salary_expectation(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw or raw in ("-", "\u2014", "\u2013", "--"):
+        return None
+    if normalize_text(raw) in SALARY_EMPTY_TOKENS:
+        return None
+    return parse_decimal(raw, default_zero=False)
 
 
 def parse_int(value: Any, default: int = 0) -> int:
@@ -413,7 +440,8 @@ def audit_recruitment(
         wh_raw = str(row.get(resp_map.get("work_history", ""), "") or "")
         rel_wh_raw = str(row.get(resp_map.get("relevant_work_history", ""), "") or "")
         skills_raw = str(row.get(resp_map.get("skills", ""), "") or "")
-        salary_exp = parse_decimal(row.get(resp_map.get("salary_expectation", ""), ""), default_zero=True)
+        salary_exp_opt = parse_salary_expectation(row.get(resp_map.get("salary_expectation", ""), ""))
+        salary_exp = salary_exp_opt if salary_exp_opt is not None else ZERO
         contact_opened = parse_bool(row.get(resp_map.get("contact_opened", ""), ""))
 
         # Work history interval merge
@@ -797,6 +825,7 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"{c['avg_stint_months']} | {c['skills_match_pct']}% | {dup_lbl} | "
             f"`{c['verdict']}` | {reasons_str} |"
         )
+
     if report["channels_cph"]:
         lines.extend(
             [
@@ -885,7 +914,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", type=Path, default=Path("out_recruitment_audit"), help="Папка сохранения отчётов")
     parser.add_argument("--strict", action="store_true", help="Вернуть код выхода 2, если найдены отсеянные отклики, дубли или летуны")
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
     try:
         req_skills = parse_skills_list(args.required_skills)

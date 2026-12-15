@@ -51,13 +51,14 @@ def test_clean_smeta_passes_strict(tmp_path: Path) -> None:
         "ФЕР01-01-001-01;Разработка грунта;1000 м3;2;10000,00;1,0;1,10;10;5;25300,00\n",
         encoding="utf-8-sig",
     )
-    proc = run_cli("--smeta", str(smeta), "--vat-rate", "20", "--out-dir", str(tmp_path), "--strict")
+    proc = run_cli("--smeta", str(smeta), "--out-dir", str(tmp_path), "--strict")
     assert proc.returncode == 0
     data = json.loads((tmp_path / "smeta_audit.json").read_text(encoding="utf-8"))
     assert data["findings_count"] == 0
+    assert data["meta"]["vat_rate_pct"] == "22.00"
     assert data["lsr_summary"]["subtotal_calc"] == "25300.00"
-    assert data["lsr_summary"]["vat_calc"] == "5060.00"
-    assert data["lsr_summary"]["grand_total_calc"] == "30360.00"
+    assert data["lsr_summary"]["vat_calc"] == "5566.00"
+    assert data["lsr_summary"]["grand_total_calc"] == "30866.00"
 
 
 def test_cp1251_and_comma_delimiter(tmp_path: Path) -> None:
@@ -101,3 +102,25 @@ def test_negative_qty_and_missing_file(tmp_path: Path) -> None:
 
     missing_proc = run_cli("--smeta", str(tmp_path / "nope.csv"), "--out-dir", str(tmp_path))
     assert missing_proc.returncode == 1
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path) -> None:
+    help_proc = run_cli("--help")
+    assert help_proc.returncode == 0
+    bad_proc = run_cli("--nonexistent-bad-flag")
+    assert bad_proc.returncode == 1
+
+    bad_xlsx = tmp_path / "corrupt.xlsx"
+    bad_xlsx.write_bytes(b"not-a-zip")
+    corrupt_proc = run_cli("--smeta", str(bad_xlsx), "--out-dir", str(tmp_path / "out"))
+    assert corrupt_proc.returncode == 1
+    assert corrupt_proc.stderr.strip()
+
+    smeta = tmp_path / "dashes.csv"
+    smeta.write_text(
+        "code;name;unit;qty;unit_price;coeff;index;nr_pct;sp_pct;row_total\n"
+        "ФЕР01-01;Работа;м3;1;1000;\u2014;\u2013;--;-;1000\n",
+        encoding="utf-8",
+    )
+    dash_proc = run_cli("--smeta", str(smeta), "--out-dir", str(tmp_path / "out_dash"), "--strict")
+    assert dash_proc.returncode == 0

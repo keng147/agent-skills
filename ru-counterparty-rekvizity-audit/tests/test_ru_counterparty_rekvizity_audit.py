@@ -112,3 +112,12 @@ def test_csv_formula_injection_and_missing_file(tmp_path: Path) -> None:
 
     bad = run_cli("--input", str(tmp_path / "nope.csv"), "--out-dir", str(tmp_path))
     assert bad.returncode == 1
+
+
+def test_corrupt_xlsx_and_cli_contract(tmp_path: Path) -> None:
+    corrupt = tmp_path / "corrupt.xlsx"
+    corrupt.write_bytes(b"corrupt xlsx bytes")
+    proc_bad = run_cli("--input", str(corrupt), "--out-dir", str(tmp_path))
+    assert proc_bad.returncode == 1
+    assert run_cli("--help").returncode == 0
+    assert run_cli("--nonexistent-bad-flag").returncode == 1

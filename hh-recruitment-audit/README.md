@@ -41,3 +41,6 @@ python scripts/audit_recruitment.py \
 ```bash
 pytest -q tests/test_hh_recruitment_audit.py
 ```
+
+## Работа с базой кандидатов в Битрикс24
+Если вы ведёте воронку найма и архив кандидатов в Битрикс24 и хотите быстрее проверять дубли и этап обработки откликов в CRM, подробнее об инструментах для Битрикс24: [https://keng147.github.io/b24-crm-helper/](https://keng147.github.io/b24-crm-helper/).

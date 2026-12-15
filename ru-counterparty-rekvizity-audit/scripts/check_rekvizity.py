@@ -7,15 +7,19 @@ import csv
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = ValueError  # type: ignore
 
 
 ENCODINGS = ("utf-8-sig", "utf-8", "cp1251", "cp866")
@@ -180,25 +184,33 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
         raise FileNotFoundError(f"Файл не найден: {path}")
 
     suffix = path.suffix.lower()
-    if suffix == ".xlsx":
+    if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx установите openpyxl: pip install openpyxl")
-        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
-        raw_headers = next(rows_iter, None)
-        if not raw_headers:
+        try:
+            wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Не удалось прочитать XLSX-файл {path}: {exc}") from exc
+        try:
+            ws = wb.active
+            if ws is None:
+                raise ValueError(f"XLSX-файл не содержит активного листа: {path}")
+            rows_iter = ws.iter_rows(values_only=True)
+            raw_headers = next(rows_iter, None)
+            if not raw_headers:
+                raise ValueError(f"Пустой XLSX-файл: {path}")
+            headers = [str(h or "").strip() for h in raw_headers]
+            records: list[dict[str, Any]] = []
+            for raw in rows_iter:
+                if not raw or all(v is None or str(v).strip() == "" for v in raw):
+                    continue
+                rec = {headers[i]: raw[i] if i < len(raw) else None for i in range(len(headers))}
+                records.append(rec)
+            return headers, records, "xlsx"
+        except (BadZipFile, InvalidFileException, KeyError, ET.ParseError, OSError) as exc:
+            raise ValueError(f"Ошибка чтения XLSX-файла {path}: {exc}") from exc
+        finally:
             wb.close()
-            raise ValueError(f"Пустой XLSX-файл: {path}")
-        headers = [str(h or "").strip() for h in raw_headers]
-        records: list[dict[str, Any]] = []
-        for raw in rows_iter:
-            if not raw or all(v is None or str(v).strip() == "" for v in raw):
-                continue
-            rec = {headers[i]: raw[i] if i < len(raw) else None for i in range(len(headers))}
-            records.append(rec)
-        wb.close()
-        return headers, records, "xlsx"
 
     raw_bytes = path.read_bytes()
     decoded: str | None = None
@@ -372,7 +384,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
     try:
         in_path = Path(args.input)

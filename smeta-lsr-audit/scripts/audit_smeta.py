@@ -7,6 +7,7 @@ import csv
 import json
 import re
 import sys
+import zipfile
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -15,8 +16,10 @@ from typing import Any
 
 try:
     import openpyxl  # type: ignore
+    from openpyxl.utils.exceptions import InvalidFileException  # type: ignore
 except ImportError:  # pragma: no cover - optional dependency
     openpyxl = None
+    InvalidFileException = Exception
 
 
 QUANT = Decimal("0.01")
@@ -105,7 +108,7 @@ def parse_decimal_raw(value: Any, default: Decimal | None = None) -> Decimal:
         text = text[1:-1].strip()
     text = re.sub(r"(?:руб\.?|₽|р\.?|%)", "", text, flags=re.IGNORECASE)
     text = text.replace("\u00a0", "").replace("\u202f", "").replace(" ", "")
-    if not text or text in ("-", "—"):
+    if not text or text in ("-", "\u2014", "\u2013", "--"):
         if default is not None:
             return default
         raise ValueError(f"некорректное число: {value!r}")
@@ -130,25 +133,31 @@ def read_table(path: Path) -> tuple[list[str], list[dict[str, Any]], str]:
         raise FileNotFoundError(f"Файл не найден: {path}")
 
     suffix = path.suffix.lower()
-    if suffix == ".xlsx":
+    if suffix in (".xlsx", ".xlsm"):
         if openpyxl is None:
             raise RuntimeError("Для чтения .xlsx установите openpyxl: pip install openpyxl")
-        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        ws = wb.active
-        rows_iter = ws.iter_rows(values_only=True)
-        raw_headers = next(rows_iter, None)
-        if not raw_headers:
+        try:
+            wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, OSError) as exc:
+            raise ValueError(f"Не удалось открыть XLSX-файл {path}: {exc}") from exc
+        try:
+            ws = wb.active
+            if ws is None:
+                raise ValueError(f"В XLSX-файле отсутствует активный лист: {path}")
+            rows_iter = ws.iter_rows(values_only=True)
+            raw_headers = next(rows_iter, None)
+            if not raw_headers:
+                raise ValueError(f"Пустой XLSX-файл: {path}")
+            headers = [str(h or "").strip() for h in raw_headers]
+            records: list[dict[str, Any]] = []
+            for raw in rows_iter:
+                if not raw or all(v is None or str(v).strip() == "" for v in raw):
+                    continue
+                rec = {headers[i]: raw[i] if i < len(raw) else None for i in range(len(headers))}
+                records.append(rec)
+            return headers, records, "xlsx"
+        finally:
             wb.close()
-            raise ValueError(f"Пустой XLSX-файл: {path}")
-        headers = [str(h or "").strip() for h in raw_headers]
-        records: list[dict[str, Any]] = []
-        for raw in rows_iter:
-            if not raw or all(v is None or str(v).strip() == "" for v in raw):
-                continue
-            rec = {headers[i]: raw[i] if i < len(raw) else None for i in range(len(headers))}
-            records.append(rec)
-        wb.close()
-        return headers, records, "xlsx"
 
     raw_bytes = path.read_bytes()
     decoded_text: str | None = None
@@ -556,38 +565,41 @@ def write_xlsx_report(
     if openpyxl is None:
         raise RuntimeError("Для экспорта --xlsx установите openpyxl: pip install openpyxl")
     wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Smeta_Lines"
-    headers = [
-        "source", "row_num", "code", "name", "unit", "qty", "unit_price",
-        "coeff", "index", "nr_pct", "sp_pct", "direct_cost", "nr_amount",
-        "sp_amount", "calc_total", "claimed_total", "diff", "issues",
-    ]
-    ws.append(headers)
-    for r in rows:
-        data = serialize_row(r)
-        data["issues"] = ", ".join(r.issues)
-        ws.append([csv_safe(data[h]) for h in headers])
+    try:
+        ws = wb.active
+        ws.title = "Smeta_Lines"
+        headers = [
+            "source", "row_num", "code", "name", "unit", "qty", "unit_price",
+            "coeff", "index", "nr_pct", "sp_pct", "direct_cost", "nr_amount",
+            "sp_amount", "calc_total", "claimed_total", "diff", "issues",
+        ]
+        ws.append(headers)
+        for r in rows:
+            data = serialize_row(r)
+            data["issues"] = ", ".join(r.issues)
+            ws.append([csv_safe(data[h]) for h in headers])
 
-    if comparisons:
-        ws_ks2 = wb.create_sheet("KS2_vs_LSR")
-        c_headers = list(comparisons[0].keys())
-        ws_ks2.append(c_headers)
-        for c in comparisons:
-            ws_ks2.append([csv_safe(c[h]) for h in c_headers])
+        if comparisons:
+            ws_ks2 = wb.create_sheet("KS2_vs_LSR")
+            c_headers = list(comparisons[0].keys())
+            ws_ks2.append(c_headers)
+            for c in comparisons:
+                ws_ks2.append([csv_safe(c[h]) for h in c_headers])
 
-    ws_f = wb.create_sheet("Findings")
-    ws_f.append(["severity", "type", "source", "code", "message"])
-    for f in findings:
-        ws_f.append([
-            csv_safe(f.get("severity", "")),
-            csv_safe(f.get("type", "")),
-            csv_safe(f.get("source", "")),
-            csv_safe(f.get("code", "")),
-            csv_safe(f.get("message", "")),
-        ])
+        ws_f = wb.create_sheet("Findings")
+        ws_f.append(["severity", "type", "source", "code", "message"])
+        for f in findings:
+            ws_f.append([
+                csv_safe(f.get("severity", "")),
+                csv_safe(f.get("type", "")),
+                csv_safe(f.get("source", "")),
+                csv_safe(f.get("code", "")),
+                csv_safe(f.get("message", "")),
+            ])
 
-    wb.save(out_path)
+        wb.save(out_path)
+    finally:
+        wb.close()
 
 
 def render_markdown(report: dict[str, Any]) -> str:
@@ -647,7 +659,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--smeta", required=True, help="Путь к файлу ЛСР (.csv или .xlsx)")
     parser.add_argument("--ks2", help="Путь к акту КС-2 (.csv или .xlsx)")
-    parser.add_argument("--vat-rate", default="20", help="Ставка НДС в %% (по умолчанию 20)")
+    parser.add_argument("--vat-rate", default="22", help="Ставка НДС в %% (по умолчанию 22)")
     parser.add_argument("--tolerance", default="0.05", help="Допуск округления в рублях (по умолчанию 0.05)")
     parser.add_argument("--out-dir", default=".", help="Папка для сохранения отчётов")
     parser.add_argument("--xlsx", action="store_true", help="Сохранить также smeta_audit.xlsx")
@@ -657,7 +669,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
 
     try:
         vat_rate = parse_decimal_raw(args.vat_rate)

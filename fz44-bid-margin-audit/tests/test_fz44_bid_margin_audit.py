@@ -133,3 +133,42 @@ def test_xlsx_input_and_csv_formula_injection_safety(tmp_path: Path):
         rows = list(csv.DictReader(f, delimiter=";"))
     assert rows[0]["item"].startswith("'+Принтер лазерный")
     assert tb.csv_safe("=SUM(A1:A2)").startswith("'=")
+
+
+def test_osno_vat_default_rates_and_usn_default_rate(tmp_path: Path):
+    out_osno = tmp_path / "out_osno"
+    code = tb.main([
+        "--spec", str(SKILL_DIR / "examples" / "fz44_lot_spec.csv"),
+        "--tax-mode", "osno_vat",
+        "--out-dir", str(out_osno),
+    ])
+    assert code == 0
+    osno_data = json.loads((out_osno / "tender_bid_audit.json").read_text(encoding="utf-8"))
+    assert osno_data["parameters"]["vat_rate_pct"] == "22.00"
+    assert osno_data["parameters"]["tax_rate_pct"] == "25.00"
+
+    out_usn = tmp_path / "out_usn"
+    code_u = tb.main([
+        "--spec", str(SKILL_DIR / "examples" / "fz44_lot_spec.csv"),
+        "--tax-mode", "usn_income",
+        "--out-dir", str(out_usn),
+    ])
+    assert code_u == 0
+    usn_data = json.loads((out_usn / "tender_bid_audit.json").read_text(encoding="utf-8"))
+    assert usn_data["parameters"]["tax_rate_pct"] == "6.00"
+
+
+def test_cli_help_bad_flag_dash_placeholders_and_corrupt_xlsx(tmp_path: Path, capsys):
+    assert tb.main(["--help"]) == 0
+    assert tb.main(["--nonexistent-bad-flag"]) == 1
+
+    for placeholder in ("-", "\u2014", "\u2013", "--"):
+        assert tb.parse_decimal(placeholder, default_zero=True) == Decimal("0.00")
+        with pytest.raises(ValueError):
+            tb.parse_decimal(placeholder, default_zero=False)
+
+    bad_xlsx = tmp_path / "corrupt.xlsx"
+    bad_xlsx.write_bytes(b"not-a-zip")
+    code = tb.main(["--spec", str(bad_xlsx), "--out-dir", str(tmp_path / "out")])
+    assert code == 1
+    assert "Ошибка:" in capsys.readouterr().err

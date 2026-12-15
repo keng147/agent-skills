@@ -381,7 +381,7 @@ def analyze_sql_text(sql_text: str, filename: str) -> list[Finding]:
                     severity="medium",
                     message="Использование SELECT * в SQL-запросе",
                     details=line.strip(),
-                    recommendation="Явно перечислите нужные столбцы — это уменьшает I/O, трафик и допускает Index-Only Scan.",
+                    recommendation="Явно перечислите нужные столбцы - это уменьшает I/O, трафик и допускает Index-Only Scan.",
                 )
             )
 
@@ -421,7 +421,7 @@ def analyze_sql_text(sql_text: str, filename: str) -> list[Finding]:
                 location=f"{filename}:{ln}",
                 rule_id="SQL002",
                 severity="high",
-                message="Использование NOT IN (SELECT ...) — риск пустого результата из-за NULL и медленного плана",
+                message="Использование NOT IN (SELECT ...) - риск пустого результата из-за NULL и медленного плана",
                 details=snippet,
                 recommendation="Замените на NOT EXISTS (...) или LEFT JOIN ... WHERE right.id IS NULL.",
             )
@@ -569,7 +569,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return 0 if exc.code in (0, None) else 1
     try:
         report = run_audit(
             plan_path=Path(args.plan) if args.plan else None,

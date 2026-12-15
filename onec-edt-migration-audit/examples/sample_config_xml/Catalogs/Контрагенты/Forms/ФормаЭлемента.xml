@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses" version="2.10">
+  <Form uuid="22222222-3333-4444-5555-666666666666">
+    <Properties>
+      <Name>ФормаЭлемента</Name>
+      <FormType>Ordinary</FormType>
+    </Properties>
+  </Form>
+</MetaDataObject>
