@@ -640,7 +640,7 @@
   }
 
   function analyzeUsn2026(rows, options) {
-    const opts = Object.assign({ usnIncomeRate: 6, usnProfitRate: 15, baseVatRate: 20 }, options || {});
+    const opts = Object.assign({ usnIncomeRate: 6, usnProfitRate: 15, baseVatRate: 22 }, options || {});
     const parsed = rowsToObjects(rows, ['дата', 'тип операции', 'сумма']);
 
     const monthMap = new Map();
@@ -775,6 +775,32 @@
         });
       }
     }
+
+    const ausnAvailable = totalIncome <= 60000000;
+    const ausn8Tax = round2(Math.max(0, totalIncome * 0.08));
+    regimes.push({
+      id: 'ausn_8_vat_0',
+      usnLabel: 'АУСН 8% (Доходы, до 5 сотр.)',
+      vatLabel: 'НДС 0% (лимит 60 млн руб.)',
+      available: ausnAvailable,
+      reason: ausnAvailable ? '' : 'Превышен лимит АУСН 60 млн руб.',
+      usnTax: ausn8Tax,
+      vatTax: 0,
+      totalTax: ausn8Tax,
+      effRate: totalIncome > 0 ? round2((ausn8Tax / totalIncome) * 100) : 0,
+    });
+    const ausn20Tax = round2(Math.max(totalIncome * 0.03, Math.max(0, totalIncome - totalExpense) * 0.20));
+    regimes.push({
+      id: 'ausn_20_vat_0',
+      usnLabel: 'АУСН 20% (Доходы - Расходы, мин. 3%)',
+      vatLabel: 'НДС 0% (лимит 60 млн руб.)',
+      available: ausnAvailable,
+      reason: ausnAvailable ? '' : 'Превышен лимит АУСН 60 млн руб.',
+      usnTax: ausn20Tax,
+      vatTax: 0,
+      totalTax: ausn20Tax,
+      effRate: totalIncome > 0 ? round2((ausn20Tax / totalIncome) * 100) : 0,
+    });
 
     const availableRegimes = regimes.filter((r) => r.available);
     availableRegimes.sort((a, b) => a.totalTax - b.totalTax);
@@ -1549,7 +1575,8 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
         <div class="table-wrap"><table>
           <thead><tr><th>Кампания</th><th>Поисковый запрос</th><th class="num">Клики</th><th class="num">Расход, ₽</th><th class="num">CPC, ₽</th></tr></thead>
           <tbody>${wasteHtml || '<tr><td colspan="5">Слив выше порога не обнаружен.</td></tr>'}</tbody>
-        </table></div>`;
+        </table></div>
+        <div class="alert alert-ok">Нужна сверка расходов Директа с отказными лидами в Битрикс24 и клиппер без платных API? <a href="https://keng147.github.io/b24-crm-helper/" target="_blank" rel="noopener"><b>Открыть b24-crm-helper</b></a></div>`;
 
       setExport(
         'direct_waste_audit.csv',
@@ -1588,8 +1615,9 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
             ? `<div class="alert alert-ok">Рекомендация: <b>${escHtml(best.usnLabel)} + ${escHtml(best.vatLabel)}</b>. Итого налогов: <b>${fmtMoney(best.totalTax)} ₽</b> (эффективная ставка ${fmtPct(best.effRate)}).</div>`
             : ''
         }
+        <div class="alert alert-ok">Дедлайн перехода на АУСН - 31 декабря 2026 года: <a href="https://keng147.github.io/usn-ausn-2027/" target="_blank" rel="noopener"><b>открыть полный комплект (Excel с 218 формулами + 5 шаблонов DOCX для ФНС и контрагентов)</b></a></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Режим УСН</th><th>Режим НДС</th><th>Статус</th><th class="num">УСН, ₽</th><th class="num">НДС, ₽</th><th class="num">Итого, ₽</th><th class="num">Ставка</th></tr></thead>
+          <thead><tr><th>Режим УСН / АУСН</th><th>Режим НДС</th><th>Статус</th><th class="num">Налог, ₽</th><th class="num">НДС, ₽</th><th class="num">Итого, ₽</th><th class="num">Ставка</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
         </table></div>`;
 
@@ -1627,7 +1655,8 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
         <div class="table-wrap"><table>
           <thead><tr><th>Id</th><th>Заголовок</th><th class="num">Цена</th><th class="num">Фото</th><th>Найденные проблемы</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
-        </table></div>`;
+        </table></div>
+        <div class="alert alert-ok">Переносите обращения из чатов Авито и резюме hh.ru в Битрикс24 без платных API: <a href="https://keng147.github.io/b24-crm-helper/" target="_blank" rel="noopener"><b>открыть b24-crm-helper</b></a></div>`;
 
       setExport(
         'avito_feed_audit.csv',
@@ -1663,7 +1692,8 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
         <div class="table-wrap"><table>
           <thead><tr><th>Строка</th><th>Контрагент</th><th>ИНН</th><th>БИК</th><th>Результат проверки</th></tr></thead>
           <tbody>${rowsHtml}</tbody>
-        </table></div>`;
+        </table></div>
+        <div class="alert alert-ok">Работаете со сканами УПД, счетов и договоров? Локальные браузерные расширения PDF и OCR по 152-ФЗ (без облака): <a href="https://keng147.github.io/office-extensions/" target="_blank" rel="noopener"><b>открыть витрину расширений</b></a></div>`;
 
       setExport(
         'rekvizity_audit.csv',
@@ -1721,7 +1751,8 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
           unkRows
             ? `<h3 class="sub-h">Неидентифицированные платежи в выписке</h3><div class="table-wrap"><table><thead><tr><th>Статус</th><th>Контрагент</th><th>П/П</th><th class="num">Сумма, ₽</th><th>Назначение</th></tr></thead><tbody>${unkRows}</tbody></table></div>`
             : ''
-        }`;
+        }
+        <div class="alert alert-ok">Сжатие PDF и распознавание сканов УПД/счетов в Word, Excel и 1С локально по 152-ФЗ: <a href="https://keng147.github.io/office-extensions/" target="_blank" rel="noopener"><b>открыть витрину расширений</b></a></div>`;
 
       setExport(
         'upd_bank_reconciliation.csv',
@@ -1751,7 +1782,7 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
           renderDirect(analyzeDirect(rows, { wasteThreshold, targetCpa }));
         } else if (tool === 'usn') {
           const rows = parseCsvRows(DEMOS.usn).rows;
-          const baseVatRate = Number(document.getElementById('usn-vat-rate').value || 20);
+          const baseVatRate = Number(document.getElementById('usn-vat-rate').value || 22);
           renderUsn(analyzeUsn2026(rows, { baseVatRate }));
         } else if (tool === 'avito') {
           renderAvito(analyzeAvitoXml(DEMOS.avito));
@@ -1803,7 +1834,7 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
       const f = document.getElementById('usn-file').files[0];
       if (!f) return runDemo('usn');
       const parsed = await parseTableInput(await readFileAsUint8(f), f.name);
-      const baseVatRate = Number(document.getElementById('usn-vat-rate').value || 20);
+      const baseVatRate = Number(document.getElementById('usn-vat-rate').value || 22);
       renderUsn(analyzeUsn2026(parsed.rows, { baseVatRate }));
     });
 

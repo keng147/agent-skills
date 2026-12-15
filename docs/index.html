@@ -306,7 +306,7 @@
     <nav class="tabs" role="tablist" aria-label="Выбор калькулятора">
       <button class="tab-btn active" role="tab" data-tool-tab="wb">1. Прибыль WB / Ozon</button>
       <button class="tab-btn" role="tab" data-tool-tab="direct">2. Слив Яндекс Директ</button>
-      <button class="tab-btn" role="tab" data-tool-tab="usn">3. УСН + НДС 2026</button>
+      <button class="tab-btn" role="tab" data-tool-tab="usn">3. УСН + НДС и АУСН</button>
       <button class="tab-btn" role="tab" data-tool-tab="avito">4. Автозагрузка Авито</button>
       <button class="tab-btn" role="tab" data-tool-tab="rekvizity">5. Проверка ИНН / БИК / Р/С</button>
       <button class="tab-btn" role="tab" data-tool-tab="upd">6. Сверка УПД и банка</button>
@@ -376,12 +376,12 @@
         </div>
       </div>
 
-      <!-- Panel 3: USN 2026 -->
+      <!-- Panel 3: USN 2026-2027 + AUSN -->
       <div data-tool-panel="usn" hidden>
         <div class="panel-head">
           <div>
-            <h2>Оптимизатор УСН + НДС 2026 (порог 20 млн руб.)</h2>
-            <p class="panel-desc">Сравнивает УСН 6% и 15% в связке с НДС 0%, 5%, 7% и базовой ставкой с вычетом входящего НДС по вашей выгрузке КУДиР.</p>
+            <h2>Оптимизатор УСН + НДС и АУСН 2026-2027 (порог 20 млн руб.)</h2>
+            <p class="panel-desc">Сравнивает УСН 6% и 15% с НДС 0%, 5%, 7%, 22% (с вычетом входящего НДС) и АУСН 8% / 20% (лимит 60 млн руб., без НДС) по вашей выгрузке КУДиР.</p>
           </div>
         </div>
         <div class="controls">
@@ -392,8 +392,8 @@
           <div class="field">
             <label for="usn-vat-rate">Базовая ставка НДС с вычетом (%)</label>
             <select id="usn-vat-rate">
-              <option value="20">20% (классический расчет)</option>
-              <option value="22">22% (сценарий 2026)</option>
+              <option value="22" selected>22% (базовая ставка 228-ФЗ)</option>
+              <option value="20">20% (прежняя ставка)</option>
             </select>
           </div>
         </div>
