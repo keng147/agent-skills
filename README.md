@@ -3,10 +3,10 @@
 > **Не хотите ставить Python и разбираться в коде?**
 > Запустите готовые калькуляторы **прямо в браузере в 1 клик** (100% локально, файлы Excel/CSV/XML никуда не отправляются):
 >
-> **[Открыть онлайн-калькулятор 6-в-1 (WB/Ozon, Директ, УСН/АУСН 2027, Авито, ИНН, УПД)](https://keng147.github.io/agent-skills/)**
+> **[Открыть онлайн-калькулятор 10-в-1 (WB/Ozon, Директ, УСН/АУСН 2027, Авито, ИНН, УПД, 115-ФЗ, звонки, hh.ru, НПД)](https://keng147.github.io/agent-skills/)**
 >
 > Быстрый переход к нужному расчёту:
-> [Прибыль WB / Ozon](https://keng147.github.io/agent-skills/?tool=wb) · [Слив Яндекс Директ](https://keng147.github.io/agent-skills/?tool=direct) · [УСН + НДС и АУСН 2027](https://keng147.github.io/agent-skills/?tool=usn) · [Автозагрузка Авито](https://keng147.github.io/agent-skills/?tool=avito) · [Проверка ИНН/БИК/Р/С](https://keng147.github.io/agent-skills/?tool=rekvizity) · [Сверка УПД и банка](https://keng147.github.io/agent-skills/?tool=upd)
+> [Прибыль WB / Ozon](https://keng147.github.io/agent-skills/?tool=wb) · [Слив Яндекс Директ](https://keng147.github.io/agent-skills/?tool=direct) · [УСН + НДС и АУСН 2027](https://keng147.github.io/agent-skills/?tool=usn) · [Автозагрузка Авито](https://keng147.github.io/agent-skills/?tool=avito) · [Проверка ИНН/БИК/Р/С](https://keng147.github.io/agent-skills/?tool=rekvizity) · [Сверка УПД и банка](https://keng147.github.io/agent-skills/?tool=upd) · [Риски 115-ФЗ](https://keng147.github.io/agent-skills/?tool=115fz) · [Пропущенные звонки](https://keng147.github.io/agent-skills/?tool=calls) · [Отклики hh.ru](https://keng147.github.io/agent-skills/?tool=hh) · [Самозанятые (НПД)](https://keng147.github.io/agent-skills/?tool=npd)
 >
 > **Готовые витрины, комплекты и расширения (152-ФЗ, офлайн):**
 > - [УСН 20 млн + НДС 22% vs АУСН 60 млн к 31 декабря: проверка КУДиР, Excel и 5 шаблонов DOCX](https://keng147.github.io/usn-ausn-2027/)

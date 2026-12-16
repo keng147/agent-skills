@@ -1274,6 +1274,666 @@
   }
 
   // =========================================================================
+  // 7B. SHARED 1CClientBankExchange PARSER (kl_to_1c.txt) + DATE HELPERS
+  // =========================================================================
+
+  function parse1CClientBank(text) {
+    const clean = String(text || '').replace(/^\uFEFF/, '');
+    const lines = clean.split(/\r?\n/);
+    const docs = [];
+    let cur = null;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith('СекцияДокумент=')) {
+        cur = { __type: line.slice('СекцияДокумент='.length).trim() };
+      } else if (line === 'КонецДокумента') {
+        if (cur) {
+          const dateIn = (cur['ДатаПоступило'] || '').trim();
+          const dateOut = (cur['ДатаСписано'] || '').trim();
+          const direction = dateOut ? 'out' : dateIn ? 'in' : 'out';
+          const date = dateOut || dateIn || (cur['Дата'] || '').trim();
+          const amount = Math.abs(parseNum(cur['Сумма'] || 0));
+          const payer = (cur['Плательщик1'] || cur['Плательщик'] || '').trim();
+          const payerInn = (cur['ПлательщикИНН'] || '').trim();
+          const payee = (cur['Получатель1'] || cur['Получатель'] || '').trim();
+          const payeeInn = (cur['ПолучательИНН'] || '').trim();
+          const counterparty = direction === 'out' ? payee || payer : payer || payee;
+          const inn = direction === 'out' ? payeeInn || payerInn : payerInn || payeeInn;
+          const purpose = (cur['НазначениеПлатежа'] || '').trim();
+          const docNum = (cur['Номер'] || '').trim();
+          if (amount > 0) {
+            docs.push({ date, direction, amount, counterparty, inn, purpose, docNum });
+          }
+          cur = null;
+        }
+      } else if (cur) {
+        const eq = line.indexOf('=');
+        if (eq > 0) {
+          const k = line.slice(0, eq).trim();
+          const v = line.slice(eq + 1).trim();
+          cur[k] = v;
+        }
+      }
+    }
+    return docs;
+  }
+
+  function parseRuDateParts(str) {
+    const s = String(str || '').trim();
+    let m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(s);
+    if (m) return { year: Number(m[3]), month: Number(m[2]), day: Number(m[1]), ym: `${m[3]}-${m[2]}` };
+    m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]), ym: `${m[1]}-${m[2]}` };
+    return null;
+  }
+
+  function parseDateTimeMs(str) {
+    const s = String(str || '').trim();
+    let m = /^(\d{2})\.(\d{2})\.(\d{4})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+    if (m) {
+      return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+    }
+    m = /^(\d{4})-(\d{2})-(\d{2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
+    if (m) {
+      return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)).getTime();
+    }
+    const t = Date.parse(s);
+    return Number.isFinite(t) ? t : 0;
+  }
+
+  function normalizePhone(val) {
+    let digits = String(val || '').replace(/\D/g, '');
+    if (digits.length === 11 && digits.startsWith('8')) digits = '7' + digits.slice(1);
+    if (digits.length === 10) digits = '7' + digits;
+    return digits || String(val || '').trim();
+  }
+
+  // =========================================================================
+  // 7C. TOOL 7: 115-FZ & ZSK BANK STATEMENT RISK AUDIT
+  // =========================================================================
+
+  function analyze115Fz(input) {
+    let ops = [];
+    if (typeof input === 'string') {
+      if (input.includes('СекцияДокумент=')) {
+        ops = parse1CClientBank(input);
+      } else {
+        input = parseCsvRows(input).rows;
+      }
+    }
+    if (Array.isArray(input)) {
+      const parsed = rowsToObjects(input, ['дата', 'сумма', 'назначение', 'контрагент', 'тип']);
+      for (const r of parsed.records) {
+        const rawAmt = parseNum(getField(r, ['сумма', 'amount', 'итого']));
+        if (!rawAmt) continue;
+        const dirRaw = getField(r, ['тип', 'направление', 'операция', 'direction']).toLowerCase();
+        let direction = 'out';
+        if (dirRaw.includes('приход') || dirRaw.includes('вход') || dirRaw.includes('кредит') || dirRaw === 'in' || dirRaw === '+') {
+          direction = 'in';
+        } else if (dirRaw.includes('расход') || dirRaw.includes('исход') || dirRaw.includes('дебет') || dirRaw === 'out' || dirRaw === '-') {
+          direction = 'out';
+        } else if (rawAmt > 0 && !dirRaw) {
+          direction = 'in';
+        }
+        ops.push({
+          date: getField(r, ['дата', 'date']),
+          direction,
+          amount: Math.abs(rawAmt),
+          counterparty: getField(r, ['контрагент', 'получатель', 'плательщик', 'counterparty']) || 'Без названия',
+          inn: getField(r, ['инн', 'inn']),
+          purpose: getField(r, ['назначение', 'основание', 'комментарий', 'purpose']),
+          docNum: getField(r, ['номер', 'п/п', 'doc']),
+        });
+      }
+    }
+
+    let incomingTotal = 0;
+    let outgoingTotal = 0;
+    let taxTotal = 0;
+    let cashCardTotal = 0;
+    let splittingCount = 0;
+    let splittingTotal = 0;
+    const riskyOps = [];
+
+    const taxRe = /(налог|усн|ндфл|страхов|енп|единый налогов|фнс|ифнс|уфк|казначейств|сфр|пфр|фсс|уплата ндс|перечисление ндс)/i;
+    const cashCardRe = /(снятие наличн|выдача наличн|наличные|на карту|личн.*карт|перевод физлиц|перевод на счет физ|физ\.?\s*лиц|собственные средства|пополнение карты|корпоративн.*карт)/i;
+
+    for (const op of ops) {
+      const amt = round2(op.amount);
+      if (op.direction === 'in') {
+        incomingTotal += amt;
+      } else {
+        outgoingTotal += amt;
+      }
+
+      const purposeText = String(op.purpose || '');
+      const cpText = String(op.counterparty || '');
+      const combined = `${cpText} ${purposeText}`;
+      const cleanedForTax = combined.replace(/в\s*т\.?\s*ч\.?\s*ндс[^,.;]*/gi, '').replace(/без\s+ндс/gi, '');
+
+      const isTax = op.direction === 'out' && (taxRe.test(cleanedForTax) || /\bндс\b/i.test(cleanedForTax));
+      const isCashCard = op.direction === 'out' && cashCardRe.test(combined);
+      const isSplitting = amt >= 550000 && amt <= 599999.99;
+
+      if (isTax) taxTotal += amt;
+      if (isCashCard) cashCardTotal += amt;
+      if (isSplitting) {
+        splittingCount++;
+        splittingTotal += amt;
+      }
+
+      const flags = [];
+      if (isSplitting) flags.push('Дробление под 600 тыс. ₽ (550-599.9 тыс.)');
+      if (isCashCard) flags.push('Снятие наличных / перевод на карту');
+      if (flags.length) {
+        riskyOps.push({
+          date: op.date,
+          direction: op.direction === 'in' ? 'Входящий' : 'Исходящий',
+          counterparty: op.counterparty,
+          amount: amt,
+          purpose: op.purpose,
+          flags,
+        });
+      }
+    }
+
+    incomingTotal = round2(incomingTotal);
+    outgoingTotal = round2(outgoingTotal);
+    taxTotal = round2(taxTotal);
+    cashCardTotal = round2(cashCardTotal);
+    splittingTotal = round2(splittingTotal);
+
+    const baseTurnover = outgoingTotal > 0 ? outgoingTotal : incomingTotal;
+    const taxBurdenPct = baseTurnover > 0 ? round2((taxTotal / baseTurnover) * 100) : 0;
+    const transitRatioPct = incomingTotal > 0 ? round2((outgoingTotal / incomingTotal) * 100) : 0;
+    const cashCardPct = outgoingTotal > 0 ? round2((cashCardTotal / outgoingTotal) * 100) : 0;
+
+    let zskZone = 'Зеленый';
+    let zskLevel = 'green';
+    const reasons = [];
+
+    if (taxBurdenPct < 0.9) {
+      reasons.push(`Налоговая нагрузка ${fmtPct(taxBurdenPct)} ниже критического порога ЦБ 0.9%`);
+    } else if (taxBurdenPct < 1.5) {
+      reasons.push(`Налоговая нагрузка ${fmtPct(taxBurdenPct)} в зоне внимания ЦБ (< 1.5%)`);
+    }
+    if (transitRatioPct >= 90) {
+      reasons.push(`Высокий транзитный коэффициент ${fmtPct(transitRatioPct)} (почти весь приход уходит в расход)`);
+    } else if (transitRatioPct >= 85) {
+      reasons.push(`Повышенный транзитный коэффициент ${fmtPct(transitRatioPct)}`);
+    }
+    if (cashCardPct >= 30) {
+      reasons.push(`Критическая доля снятия наличных / переводов на карты: ${fmtPct(cashCardPct)}`);
+    } else if (cashCardPct >= 15) {
+      reasons.push(`Повышенная доля наличных / переводов на карты: ${fmtPct(cashCardPct)}`);
+    }
+    if (splittingCount > 0) {
+      reasons.push(`Обнаружено ${splittingCount} опер. с признаком дробления (550 000 - 599 999 ₽) на сумму ${fmtMoney(splittingTotal)} ₽`);
+    }
+
+    if (taxBurdenPct < 0.9 || cashCardPct >= 30 || splittingCount >= 2 || (transitRatioPct >= 90 && taxBurdenPct < 1.5)) {
+      zskZone = 'Красный';
+      zskLevel = 'red';
+    } else if (taxBurdenPct < 1.5 || cashCardPct >= 15 || splittingCount >= 1 || transitRatioPct >= 85) {
+      zskZone = 'Желтый';
+      zskLevel = 'amber';
+    }
+
+    return {
+      summary: {
+        txCount: ops.length,
+        incomingTotal,
+        outgoingTotal,
+        taxTotal,
+        taxBurdenPct,
+        transitRatioPct,
+        cashCardTotal,
+        cashCardPct,
+        splittingCount,
+        splittingTotal,
+        zskZone,
+        zskLevel,
+        riskyOpsCount: riskyOps.length,
+      },
+      reasons,
+      riskyOps,
+    };
+  }
+
+  // =========================================================================
+  // 7D. TOOL 8: MISSED CALLS ATS AUDIT
+  // =========================================================================
+
+  function analyzeMissedCalls(input, options) {
+    const opts = Object.assign({ avgCheck: 45000, conversionPct: 20, slaMin: 15 }, options || {});
+    const rows = typeof input === 'string' ? parseCsvRows(input).rows : input;
+    const parsed = rowsToObjects(rows, ['телефон', 'направление', 'статус', 'дата', 'менеджер']);
+
+    const calls = [];
+    for (const r of parsed.records) {
+      const dtRaw = getField(r, ['дата/время', 'дата и время', 'дата', 'время', 'datetime', 'start_time']);
+      const phoneRaw = getField(r, ['телефон', 'номер', 'клиент', 'phone']);
+      if (!phoneRaw) continue;
+      const dirRaw = getField(r, ['направление', 'тип', 'direction']).toLowerCase();
+      const statusRaw = getField(r, ['статус', 'результат', 'status']).toLowerCase();
+      const duration = parseNum(getField(r, ['длительность', 'сек', 'duration']));
+      const manager = getField(r, ['менеджер', 'сотрудник', 'оператор', 'manager']) || 'Не назначен';
+
+      const isOut = dirRaw.includes('исход') || dirRaw === 'out' || dirRaw.includes('outbound');
+      const direction = isOut ? 'out' : 'in';
+      const isMissed =
+        direction === 'in' &&
+        (statusRaw.includes('пропущ') ||
+          statusRaw.includes('не ответ') ||
+          statusRaw.includes('missed') ||
+          statusRaw.includes('no answer') ||
+          statusRaw.includes('занят') ||
+          duration <= 0);
+
+      calls.push({
+        dtRaw,
+        ts: parseDateTimeMs(dtRaw),
+        direction,
+        phoneRaw,
+        phone: normalizePhone(phoneRaw),
+        duration,
+        manager,
+        statusRaw,
+        isMissed,
+      });
+    }
+
+    calls.sort((a, b) => a.ts - b.ts);
+
+    const incidents = [];
+    const managerMap = new Map();
+    const ensureMgr = (name) => {
+      if (!managerMap.has(name)) {
+        managerMap.set(name, { manager: name, missed: 0, unhandled: 0, fake: 0, slaBreach: 0, slaOk: 0, waitSum: 0, waitCount: 0 });
+      }
+      return managerMap.get(name);
+    };
+
+    const lostPhones = new Set();
+
+    for (let i = 0; i < calls.length; i++) {
+      const c = calls[i];
+      if (!c.isMissed) continue;
+
+      let validCb = null;
+      let fakeCb = null;
+
+      for (let j = i + 1; j < calls.length; j++) {
+        const next = calls[j];
+        if (next.phone !== c.phone) continue;
+        if (next.direction === 'out' || (next.direction === 'in' && !next.isMissed)) {
+          if (next.duration < 5) {
+            if (!fakeCb) fakeCb = next;
+          } else {
+            validCb = next;
+            break;
+          }
+        }
+      }
+
+      const mgrName = (validCb && validCb.manager !== 'Не назначен' ? validCb.manager : fakeCb && fakeCb.manager !== 'Не назначен' ? fakeCb.manager : c.manager) || 'Не назначен';
+      const mStat = ensureMgr(mgrName);
+      mStat.missed++;
+
+      let statusCode = 'unhandled';
+      let statusLabel = 'Не обработан';
+      let waitMin = null;
+      let cbDuration = 0;
+
+      if (validCb) {
+        waitMin = round2(Math.max(0, (validCb.ts - c.ts) / 60000));
+        cbDuration = validCb.duration;
+        mStat.waitSum += waitMin;
+        mStat.waitCount++;
+        if (waitMin > opts.slaMin) {
+          statusCode = 'sla_breach';
+          statusLabel = `Просрочка SLA (${waitMin} мин)`;
+          mStat.slaBreach++;
+        } else {
+          statusCode = 'sla_ok';
+          statusLabel = `В SLA (${waitMin} мин)`;
+          mStat.slaOk++;
+        }
+      } else if (fakeCb) {
+        statusCode = 'fake_callback';
+        statusLabel = `Фейковый перезвон (${fakeCb.duration} сек)`;
+        waitMin = round2(Math.max(0, (fakeCb.ts - c.ts) / 60000));
+        cbDuration = fakeCb.duration;
+        mStat.fake++;
+        lostPhones.add(c.phone);
+      } else {
+        mStat.unhandled++;
+        lostPhones.add(c.phone);
+      }
+
+      incidents.push({
+        dt: c.dtRaw,
+        phone: c.phoneRaw,
+        manager: mgrName,
+        statusCode,
+        statusLabel,
+        waitMin,
+        cbDuration,
+      });
+    }
+
+    const unhandledCount = incidents.filter((x) => x.statusCode === 'unhandled').length;
+    const fakeCount = incidents.filter((x) => x.statusCode === 'fake_callback').length;
+    const slaBreachCount = incidents.filter((x) => x.statusCode === 'sla_breach').length;
+    const slaOkCount = incidents.filter((x) => x.statusCode === 'sla_ok').length;
+    const lostLeadsCount = lostPhones.size;
+    const lostRevenue = round2(lostLeadsCount * Number(opts.avgCheck || 0) * (Number(opts.conversionPct || 0) / 100));
+
+    const managers = Array.from(managerMap.values())
+      .map((m) => ({
+        manager: m.manager,
+        missed: m.missed,
+        unhandled: m.unhandled,
+        fake: m.fake,
+        slaBreach: m.slaBreach,
+        slaOk: m.slaOk,
+        avgWaitMin: m.waitCount > 0 ? round2(m.waitSum / m.waitCount) : 0,
+      }))
+      .sort((a, b) => b.unhandled + b.fake - (a.unhandled + a.fake));
+
+    return {
+      summary: {
+        totalCalls: calls.length,
+        missedCount: incidents.length,
+        unhandledCount,
+        fakeCount,
+        slaBreachCount,
+        slaOkCount,
+        lostLeadsCount,
+        lostRevenue,
+        slaMin: opts.slaMin,
+      },
+      incidents,
+      managers,
+    };
+  }
+
+  // =========================================================================
+  // 7E. TOOL 9: HH.RU / AVITO WORK RESPONSES PRESCREENING
+  // =========================================================================
+
+  function analyzeHhResponses(input, options) {
+    const opts = Object.assign({ salaryCap: 120000 }, options || {});
+    const salaryLimit = round2(Number(opts.salaryCap || 120000) * 1.15);
+    const rows = typeof input === 'string' ? parseCsvRows(input).rows : input;
+    const parsed = rowsToObjects(rows, ['кандидат', 'канал', 'желаемая_зп', 'мест_за_2_года', 'опыт']);
+
+    const candidates = [];
+    const channelMap = new Map();
+
+    for (const r of parsed.records) {
+      const name = getField(r, ['кандидат', 'фио', 'соискатель', 'name']);
+      if (!name) continue;
+      const channel = getField(r, ['канал', 'источник', 'source']) || 'hh.ru';
+      const expMonths = parseNum(getField(r, ['опыт_мес', 'опыт', 'experience']));
+      const jobs2y = parseNum(getField(r, ['мест_за_2_года', 'мест работы', 'мест', 'jobs_2y']));
+      const desiredSalary = parseNum(getField(r, ['желаемая_зп', 'зп', 'зарплата', 'salary']));
+      const crmDupRaw = getField(r, ['дубль_crm', 'дубль', 'crm_dup']).toLowerCase();
+      const channelCost = parseNum(getField(r, ['расход_канала', 'расход', 'бюджет', 'cost']));
+
+      const isCrmDup = crmDupRaw === 'да' || crmDupRaw === 'yes' || crmDupRaw === 'true' || crmDupRaw === '1';
+      const isJobHopper = jobs2y >= 3;
+      const isOverSalary = opts.salaryCap > 0 && desiredSalary > salaryLimit;
+
+      const reasons = [];
+      if (isCrmDup) reasons.push('Дубль в CRM');
+      if (isJobHopper) reasons.push(`Летун (${jobs2y} мест за 2 года)`);
+      if (isOverSalary) reasons.push(`ЗП выше потолка +15% (${fmtMoney(desiredSalary)} ₽)`);
+
+      const shortlisted = reasons.length === 0;
+      const status = shortlisted ? 'Шорт-лист' : 'Отсеян';
+
+      candidates.push({
+        name,
+        channel,
+        expMonths,
+        jobs2y,
+        desiredSalary,
+        isCrmDup,
+        isJobHopper,
+        isOverSalary,
+        shortlisted,
+        status,
+        reasons,
+      });
+
+      if (!channelMap.has(channel)) {
+        channelMap.set(channel, { channel, total: 0, shortlisted: 0, rejected: 0, costs: [] });
+      }
+      const ch = channelMap.get(channel);
+      ch.total++;
+      if (shortlisted) ch.shortlisted++;
+      else ch.rejected++;
+      if (channelCost > 0) ch.costs.push(channelCost);
+    }
+
+    let totalSpend = 0;
+    const channels = Array.from(channelMap.values()).map((ch) => {
+      let spend = 0;
+      if (ch.costs.length) {
+        const allSame = ch.costs.every((v) => v === ch.costs[0]);
+        spend = allSame && ch.costs.length > 1 && ch.costs[0] >= 10000 ? ch.costs[0] : ch.costs.reduce((s, v) => s + v, 0);
+      }
+      spend = round2(spend);
+      totalSpend += spend;
+      const cph = ch.shortlisted > 0 ? round2(spend / ch.shortlisted) : 0;
+      return {
+        channel: ch.channel,
+        total: ch.total,
+        shortlisted: ch.shortlisted,
+        rejected: ch.rejected,
+        spend,
+        cph,
+      };
+    });
+
+    totalSpend = round2(totalSpend);
+    const shortlistCount = candidates.filter((c) => c.shortlisted).length;
+    const rejectedCount = candidates.length - shortlistCount;
+    const crmDupCount = candidates.filter((c) => c.isCrmDup).length;
+    const hopperCount = candidates.filter((c) => c.isJobHopper).length;
+    const overSalaryCount = candidates.filter((c) => c.isOverSalary).length;
+    const avgCph = shortlistCount > 0 ? round2(totalSpend / shortlistCount) : 0;
+
+    return {
+      summary: {
+        totalResponses: candidates.length,
+        shortlistCount,
+        rejectedCount,
+        savedContacts: rejectedCount,
+        crmDupCount,
+        hopperCount,
+        overSalaryCount,
+        totalSpend,
+        avgCph,
+        salaryCap: opts.salaryCap,
+        salaryLimit,
+      },
+      candidates,
+      channels,
+    };
+  }
+
+  // =========================================================================
+  // 7F. TOOL 10: SELF-EMPLOYED (NPD) RISK AUDIT (ORDER 40N + FNS)
+  // =========================================================================
+
+  function analyzeNpdRisks(input) {
+    let payouts = [];
+    if (typeof input === 'string') {
+      if (input.includes('СекцияДокумент=')) {
+        const docs = parse1CClientBank(input);
+        payouts = docs
+          .filter((d) => d.direction === 'out')
+          .map((d) => ({
+            date: d.date,
+            inn: d.inn,
+            name: d.counterparty || 'Без имени',
+            amount: d.amount,
+            purpose: d.purpose,
+            receipt: '',
+          }));
+      } else {
+        input = parseCsvRows(input).rows;
+      }
+    }
+    if (Array.isArray(input)) {
+      const parsed = rowsToObjects(input, ['исполнитель', 'инн', 'сумма', 'дата', 'чек', 'назначение']);
+      for (const r of parsed.records) {
+        const amount = Math.abs(parseNum(getField(r, ['сумма', 'выплата', 'amount'])));
+        if (!amount) continue;
+        const explicitReceipt = getField(r, ['номер чека', 'чек №', 'receipt']);
+        let pureCheckCol = '';
+        for (const k of Object.keys(r)) {
+          if (k.toLowerCase() === 'чек' || k.toLowerCase() === 'акт') {
+            pureCheckCol = r[k];
+            break;
+          }
+        }
+        payouts.push({
+          date: getField(r, ['дата', 'date']),
+          inn: getField(r, ['инн', 'inn']),
+          name: getField(r, ['исполнитель', 'фио', 'контрагент', 'самозанятый', 'name']) || 'Без имени',
+          amount,
+          purpose: getField(r, ['назначение/чек', 'назначение', 'основание', 'purpose']),
+          receipt: explicitReceipt || pureCheckCol,
+        });
+      }
+    }
+
+    const SALARY_DAYS = new Set([5, 10, 15, 20, 25]);
+    const byContractor = new Map();
+
+    for (const p of payouts) {
+      const key = p.inn ? p.inn.replace(/\D/g, '') : p.name.toLowerCase();
+      if (!byContractor.has(key)) {
+        byContractor.set(key, { key, inn: p.inn || '-', name: p.name, payouts: [] });
+      }
+      byContractor.get(key).payouts.push(p);
+    }
+
+    const contractors = [];
+    let totalPayouts = 0;
+    let totalRiskNdfl = 0;
+    let totalRiskVznosy = 0;
+    let highRiskCount = 0;
+    let medRiskCount = 0;
+
+    for (const grp of byContractor.values()) {
+      const sum = round2(grp.payouts.reduce((s, x) => s + x.amount, 0));
+      totalPayouts += sum;
+
+      const ymSet = new Set();
+      let salaryDayHits = 0;
+      let missingReceiptCount = 0;
+      const amtCounts = new Map();
+
+      for (const p of grp.payouts) {
+        const dp = parseRuDateParts(p.date);
+        if (dp) {
+          ymSet.add(dp.ym);
+          if (SALARY_DAYS.has(dp.day)) salaryDayHits++;
+        }
+        const amtKey = String(round2(p.amount));
+        amtCounts.set(amtKey, (amtCounts.get(amtKey) || 0) + 1);
+
+        const recVal = String(p.receipt || '').trim();
+        const hasExplicitReceipt = recVal.length >= 3 && !/^(нет|no|-|0|отсутствует)$/i.test(recVal);
+        const hasPurposeReceipt = /(чек|акт|квитанц)\s*[№#:]?\s*[a-zа-я0-9-]{2,}/i.test(String(p.purpose || ''));
+        if (!hasExplicitReceipt && !hasPurposeReceipt) missingReceiptCount++;
+      }
+
+      // Max consecutive months
+      const sortedYm = Array.from(ymSet).sort();
+      let maxStreak = sortedYm.length ? 1 : 0;
+      let curStreak = sortedYm.length ? 1 : 0;
+      for (let i = 1; i < sortedYm.length; i++) {
+        const [y1, m1] = sortedYm[i - 1].split('-').map(Number);
+        const [y2, m2] = sortedYm[i].split('-').map(Number);
+        if (y2 * 12 + m2 - (y1 * 12 + m1) === 1) {
+          curStreak++;
+          if (curStreak > maxStreak) maxStreak = curStreak;
+        } else {
+          curStreak = 1;
+        }
+      }
+
+      const maxSameAmt = Math.max(0, ...Array.from(amtCounts.values()));
+      const limitExceeded = sum > 2400000;
+      const isRegular3m = maxStreak >= 3;
+      const isFixedSalary = grp.payouts.length >= 2 && maxSameAmt >= 2;
+      const isSalaryDays = grp.payouts.length >= 2 && salaryDayHits >= 2;
+      const hasMissingReceipts = missingReceiptCount > 0;
+
+      const flags = [];
+      if (limitExceeded) flags.push('Превышен лимит НПД 2 400 000 ₽');
+      if (isRegular3m) flags.push(`Регулярность ${maxStreak} мес. подряд (>=3 мес.)`);
+      if (isFixedSalary) flags.push('Одинаковые фиксированные суммы (подмена оклада)');
+      if (isSalaryDays) flags.push(`Выплаты в дни зарплаты (${salaryDayHits} из ${grp.payouts.length})`);
+      if (hasMissingReceipts) flags.push(`Нет номера чека/акта (${missingReceiptCount} выпл.)`);
+
+      let riskLevel = 'green';
+      let riskLabel = 'Низкий';
+      if (limitExceeded || flags.length >= 2) {
+        riskLevel = 'red';
+        riskLabel = 'Высокий';
+        highRiskCount++;
+      } else if (flags.length === 1) {
+        riskLevel = 'amber';
+        riskLabel = 'Средний';
+        medRiskCount++;
+      }
+
+      const ndfl13 = riskLevel === 'green' ? 0 : round2(sum * 0.13);
+      const vznosy30 = riskLevel === 'green' ? 0 : round2(sum * 0.3);
+      const totalTaxRisk = round2(ndfl13 + vznosy30);
+      totalRiskNdfl += ndfl13;
+      totalRiskVznosy += vznosy30;
+
+      contractors.push({
+        inn: grp.inn,
+        name: grp.name,
+        payoutCount: grp.payouts.length,
+        totalSum: sum,
+        maxStreak,
+        riskLevel,
+        riskLabel,
+        flags,
+        ndfl13,
+        vznosy30,
+        totalTaxRisk,
+      });
+    }
+
+    contractors.sort((a, b) => b.totalTaxRisk - a.totalTaxRisk || b.totalSum - a.totalSum);
+
+    return {
+      summary: {
+        contractorsCount: contractors.length,
+        payoutsCount: payouts.length,
+        totalPayouts: round2(totalPayouts),
+        highRiskCount,
+        medRiskCount,
+        totalRiskNdfl: round2(totalRiskNdfl),
+        totalRiskVznosy: round2(totalRiskVznosy),
+        totalTaxRisk: round2(totalRiskNdfl + totalRiskVznosy),
+      },
+      contractors,
+    };
+  }
+
+  // =========================================================================
   // 8. EMBEDDED DEMO DATASETS (EXACT REAL EXAMPLES FROM REPO)
   // =========================================================================
 
@@ -1407,6 +2067,106 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
 СЧ-401;20.11.2026;Счёт;ООО "Гамма Трейд";6603456789;50 000,00;Приход
 УПД-501;22.11.2026;УПД;ООО "Дельта Снаб";5404567890;18 750,00;Приход
 УПД-601;23.11.2026;УПД;ООО "Эпсилон ИТ";7705678901;12 300,00;Расход`,
+
+    fz115: `1CClientBankExchange
+ВерсияФормата=1.03
+Кодировка=UTF-8
+СекцияДокумент=Платежное поручение
+Номер=101
+Дата=02.11.2026
+Сумма=2400000.00
+ДатаПоступило=02.11.2026
+Плательщик1=ООО "Альфа Опт"
+ПлательщикИНН=7701234567
+Получатель1=ООО "Наша Компания"
+ПолучательИНН=7709998877
+НазначениеПлатежа=Оплата по договору поставки № 45, в т.ч. НДС 20%
+КонецДокумента
+СекцияДокумент=Платежное поручение
+Номер=102
+Дата=03.11.2026
+Сумма=585000.00
+ДатаСписано=03.11.2026
+Плательщик1=ООО "Наша Компания"
+ПлательщикИНН=7709998877
+Получатель1=ИП Петров А.С.
+ПолучательИНН=771500112233
+НазначениеПлатежа=Оплата по счету № 12 за логистические услуги. Без НДС
+КонецДокумента
+СекцияДокумент=Платежное поручение
+Номер=103
+Дата=04.11.2026
+Сумма=590000.00
+ДатаСписано=04.11.2026
+Плательщик1=ООО "Наша Компания"
+ПлательщикИНН=7709998877
+Получатель1=ИП Петров А.С.
+ПолучательИНН=771500112233
+НазначениеПлатежа=Оплата по счету № 13 за логистические услуги. Без НДС
+КонецДокумента
+СекцияДокумент=Платежное поручение
+Номер=104
+Дата=05.11.2026
+Сумма=620000.00
+ДатаСписано=05.11.2026
+Плательщик1=ООО "Наша Компания"
+ПлательщикИНН=7709998877
+Получатель1=Иванов И.И.
+ПолучательИНН=772200334455
+НазначениеПлатежа=Перевод на карту физлица (возврат займа / собственные средства)
+КонецДокумента
+СекцияДокумент=Платежное поручение
+Номер=105
+Дата=06.11.2026
+Сумма=450000.00
+ДатаСписано=06.11.2026
+Плательщик1=ООО "Наша Компания"
+ПлательщикИНН=7709998877
+Получатель1=ООО "Бета Поставка"
+ПолучательИНН=7802345678
+НазначениеПлатежа=Оплата материалов по счету 88, в т.ч. НДС 20%
+КонецДокумента
+СекцияДокумент=Платежное поручение
+Номер=106
+Дата=10.11.2026
+Сумма=14500.00
+ДатаСписано=10.11.2026
+Плательщик1=ООО "Наша Компания"
+ПлательщикИНН=7709998877
+Получатель1=Казначейство России (ФНС России)
+ПолучательИНН=7727406020
+НазначениеПлатежа=Единый налоговый платеж (ЕНП) УСН и страховые взносы
+КонецДокумента`,
+
+    calls: `Дата/время;Направление;Телефон;Длительность;Менеджер;Статус
+15.11.2026 10:05:00;Входящий;+7 (999) 111-22-33;0;Иванов А.;Пропущенный
+15.11.2026 10:11:00;Исходящий;89991112233;145;Иванов А.;Отвечен
+15.11.2026 10:20:00;Входящий;+7 (916) 222-33-44;0;Петрова М.;Пропущенный
+15.11.2026 11:02:00;Исходящий;+79162223344;98;Петрова М.;Отвечен
+15.11.2026 11:15:00;Входящий;+7 (925) 333-44-55;0;Сидоров К.;Пропущенный
+15.11.2026 11:19:00;Исходящий;+79253334455;3;Сидоров К.;Отвечен
+15.11.2026 12:30:00;Входящий;+7 (903) 444-55-66;0;Сидоров К.;Пропущенный
+15.11.2026 14:10:00;Входящий;+7 (985) 555-66-77;0;Петрова М.;Пропущенный
+15.11.2026 15:00:00;Входящий;+7 (905) 666-77-88;210;Иванов А.;Отвечен`,
+
+    hh: `Кандидат;Канал;Опыт_мес;Мест_за_2_года;Желаемая_ЗП;Дубль_CRM;Расход_канала
+Алексеев Дмитрий;hh.ru;42;1;115000;Нет;18000
+Борисова Елена;hh.ru;28;4;110000;Нет;18000
+Волков Сергей;hh.ru;60;1;155000;Нет;18000
+Громова Анна;hh.ru;36;2;120000;Да;18000
+Денисов Павел;Авито Работа;30;1;105000;Нет;6000
+Егорова Мария;Авито Работа;18;3;95000;Нет;6000
+Жуков Андрей;Telegram;48;1;130000;Нет;4500`,
+
+    npd: `Дата;ИНН;Исполнитель;Сумма;Назначение/чек
+10.08.2026;771512345601;Кузнецов И.В.;85 000,00;Оплата за разработку по договору ГПХ
+10.09.2026;771512345601;Кузнецов И.В.;85 000,00;Оплата за разработку по договору ГПХ
+10.10.2026;771512345601;Кузнецов И.В.;85 000,00;Оплата за разработку по договору ГПХ
+10.11.2026;771512345601;Кузнецов И.В.;85 000,00;Оплата за разработку по договору ГПХ
+15.09.2026;781098765432;Смирнова О.П.;1 250 000,00;Дизайн-проект этапа 1, чек № 20a9f8c1
+18.11.2026;781098765432;Смирнова О.П.;1 300 000,00;Дизайн-проект этапа 2, чек № 20b4d1e2
+12.11.2026;500112233445;Орлов Д.С.;42 000,00;Настройка рекламной кампании
+22.11.2026;660455667788;Фролова Т.А.;64 500,00;Разовый аудит сайта, чек № 99f1c2d3`,
   };
 
   // =========================================================================
@@ -1476,7 +2236,7 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
     }
 
     function activateTool(tool, autoDemo) {
-      const valid = ['wb', 'direct', 'usn', 'avito', 'rekvizity', 'upd'];
+      const valid = ['wb', 'direct', 'usn', 'avito', 'rekvizity', 'upd', '115fz', 'calls', 'hh', 'npd'];
       const target = valid.includes(tool) ? tool : 'wb';
       state.activeTool = target;
       tabs.forEach((t) => {
@@ -1766,6 +2526,204 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
       );
     }
 
+    function render115Fz(res) {
+      const s = res.summary;
+      const zskColor = s.zskLevel === 'red' ? 'text-red' : s.zskLevel === 'amber' ? 'text-amber' : 'text-green';
+      const alertCls = s.zskLevel === 'red' ? 'alert-err' : s.zskLevel === 'amber' ? 'alert-warn' : 'alert-ok';
+      const reasonsHtml = res.reasons.length
+        ? `<div class="alert ${alertCls}"><b>Выявленные триггеры 115-ФЗ / ЗСК:</b><br>${res.reasons.map((r) => `- ${escHtml(r)}`).join('<br>')}</div>`
+        : '<div class="alert alert-ok">Критических триггеров 115-ФЗ по загруженной выписке не выявлено.</div>';
+      const rowsHtml = res.riskyOps
+        .map(
+          (op) => `<tr>
+            <td class="mono">${escHtml(op.date)}</td>
+            <td>${escHtml(op.direction)}</td>
+            <td>${escHtml(op.counterparty)}</td>
+            <td class="num text-red"><b>${fmtMoney(op.amount)}</b></td>
+            <td>${escHtml(op.purpose)}</td>
+            <td>${op.flags.map((f) => `<span class="badge badge-red">${escHtml(f)}</span>`).join(' ')}</td>
+          </tr>`
+        )
+        .join('');
+
+      resultEl.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Зона ЗСК ЦБ РФ</div><div class="kpi-val ${zskColor}">${escHtml(s.zskZone)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Налоговая нагрузка</div><div class="kpi-val ${s.taxBurdenPct < 0.9 ? 'text-red' : s.taxBurdenPct < 1.5 ? 'text-amber' : 'text-green'}">${fmtPct(s.taxBurdenPct)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Транзит / Наличные и карты</div><div class="kpi-val">${fmtPct(s.transitRatioPct)} / ${fmtPct(s.cashCardPct)}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Входящий / Исходящий оборот</div><div class="kpi-val">${fmtMoney(s.incomingTotal)} ₽ / ${fmtMoney(s.outgoingTotal)} ₽</div></div>
+        </div>
+        ${reasonsHtml}
+        <h3 class="sub-h">Рискованные операции (${s.riskyOpsCount})</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Дата</th><th>Тип</th><th>Контрагент</th><th class="num">Сумма, ₽</th><th>Назначение</th><th>Признаки риска</th></tr></thead>
+          <tbody>${rowsHtml || '<tr><td colspan="6">Операций с прямыми признаками дробления или обналичивания не найдено.</td></tr>'}</tbody>
+        </table></div>
+        <div class="alert alert-ok">Готовитесь к переходу на АУСН 2027 или собираете пакет пояснений для банка по 115-ФЗ? <a href="https://keng147.github.io/usn-ausn-2027/" target="_blank" rel="noopener"><b>Открыть комплект УСН/АУСН 2027</b></a> · <a href="https://keng147.github.io/office-extensions/" target="_blank" rel="noopener"><b>Локальные PDF/OCR расширения 152-ФЗ</b></a></div>`;
+
+      setExport(
+        'audit_115fz_risks.csv',
+        ['Дата', 'Направление', 'Контрагент', 'Сумма', 'Назначение', 'Признаки риска'],
+        res.riskyOps.map((op) => [op.date, op.direction, op.counterparty, op.amount, op.purpose, op.flags.join(' | ')])
+      );
+    }
+
+    function renderCalls(res) {
+      const s = res.summary;
+      const incHtml = res.incidents
+        .map((it) => {
+          const badgeCls =
+            it.statusCode === 'sla_ok' ? 'badge-green' : it.statusCode === 'sla_breach' ? 'badge-amber' : 'badge-red';
+          return `<tr>
+            <td class="mono">${escHtml(it.dt)}</td>
+            <td class="mono">${escHtml(it.phone)}</td>
+            <td>${escHtml(it.manager)}</td>
+            <td><span class="badge ${badgeCls}">${escHtml(it.statusLabel)}</span></td>
+            <td class="num">${it.waitMin === null ? '-' : `${it.waitMin} мин`}</td>
+            <td class="num">${it.cbDuration ? `${it.cbDuration} сек` : '-'}</td>
+          </tr>`;
+        })
+        .join('');
+
+      const mgrHtml = res.managers
+        .map(
+          (m) => `<tr>
+            <td>${escHtml(m.manager)}</td>
+            <td class="num">${m.missed}</td>
+            <td class="num text-red"><b>${m.unhandled}</b></td>
+            <td class="num text-red">${m.fake}</td>
+            <td class="num text-amber">${m.slaBreach}</td>
+            <td class="num text-green">${m.slaOk}</td>
+            <td class="num">${m.avgWaitMin} мин</td>
+          </tr>`
+        )
+        .join('');
+
+      resultEl.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Пропущено звонков</div><div class="kpi-val">${s.missedCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Не обработано / Фейк (&lt;5 сек)</div><div class="kpi-val text-red">${s.unhandledCount} / ${s.fakeCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Просрочка SLA (&gt;${s.slaMin} мин)</div><div class="kpi-val text-amber">${s.slaBreachCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Упущенная выручка (${s.lostLeadsCount} лид.)</div><div class="kpi-val text-red">${fmtMoney(s.lostRevenue)} ₽</div></div>
+        </div>
+        <h3 class="sub-h">Статистика по менеджерам</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Менеджер</th><th class="num">Пропущено</th><th class="num">Не обработано</th><th class="num">Фейк &lt;5с</th><th class="num">Просрочка SLA</th><th class="num">В SLA</th><th class="num">Средний перезвон</th></tr></thead>
+          <tbody>${mgrHtml || '<tr><td colspan="7">Нет пропущенных звонков.</td></tr>'}</tbody>
+        </table></div>
+        <h3 class="sub-h">Детализация пропущенных звонков</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Дата/время</th><th>Телефон</th><th>Менеджер</th><th>Статус</th><th class="num">Ожидание</th><th class="num">Длительность</th></tr></thead>
+          <tbody>${incHtml || '<tr><td colspan="6">Пропущенные звонки не найдены.</td></tr>'}</tbody>
+        </table></div>
+        <div class="alert alert-ok">Фиксируйте пропущенные обращения и карточки клиентов в Битрикс24 в 1 клик без платных API: <a href="https://keng147.github.io/b24-crm-helper/" target="_blank" rel="noopener"><b>открыть b24-crm-helper</b></a></div>`;
+
+      setExport(
+        'missed_calls_audit.csv',
+        ['Дата/время', 'Телефон', 'Менеджер', 'Статус', 'Ожидание (мин)', 'Длительность перезвона (сек)'],
+        res.incidents.map((it) => [it.dt, it.phone, it.manager, it.statusLabel, it.waitMin === null ? '' : it.waitMin, it.cbDuration])
+      );
+    }
+
+    function renderHh(res) {
+      const s = res.summary;
+      const chHtml = res.channels
+        .map(
+          (ch) => `<tr>
+            <td>${escHtml(ch.channel)}</td>
+            <td class="num">${ch.total}</td>
+            <td class="num text-green"><b>${ch.shortlisted}</b></td>
+            <td class="num text-red">${ch.rejected}</td>
+            <td class="num">${fmtMoney(ch.spend)} ₽</td>
+            <td class="num"><b>${ch.cph ? `${fmtMoney(ch.cph)} ₽` : '-'}</b></td>
+          </tr>`
+        )
+        .join('');
+
+      const candHtml = res.candidates
+        .map((c) => {
+          const badge = c.shortlisted
+            ? '<span class="badge badge-green">Шорт-лист</span>'
+            : '<span class="badge badge-red">Отсеян</span>';
+          const reasonHtml = c.reasons.length ? c.reasons.map((r) => `<div class="err-line">${escHtml(r)}</div>`).join('') : '<span class="text-green">Проходит фильтры</span>';
+          return `<tr class="${c.shortlisted ? 'row-highlight' : ''}">
+            <td>${escHtml(c.name)}</td>
+            <td>${escHtml(c.channel)}</td>
+            <td class="num">${c.expMonths} мес.</td>
+            <td class="num">${c.jobs2y}</td>
+            <td class="num">${fmtMoney(c.desiredSalary)} ₽</td>
+            <td>${badge}</td>
+            <td>${reasonHtml}</td>
+          </tr>`;
+        })
+        .join('');
+
+      resultEl.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Шорт-лист / Всего откликов</div><div class="kpi-val text-green">${s.shortlistCount} / ${s.totalResponses}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Сэкономлено открытий контактов</div><div class="kpi-val text-green">${s.savedContacts}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Дубли / Летуны / ЗП &gt;+15%</div><div class="kpi-val text-amber">${s.crmDupCount} / ${s.hopperCount} / ${s.overSalaryCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Средний CPH (по шорт-листу)</div><div class="kpi-val">${s.avgCph ? `${fmtMoney(s.avgCph)} ₽` : '-'}</div></div>
+        </div>
+        <h3 class="sub-h">Эффективность каналов (CPH)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Канал</th><th class="num">Откликов</th><th class="num">Шорт-лист</th><th class="num">Отсеяно</th><th class="num">Расход</th><th class="num">CPH</th></tr></thead>
+          <tbody>${chHtml}</tbody>
+        </table></div>
+        <h3 class="sub-h">Реестр кандидатов (потолок ЗП +15%: ${fmtMoney(s.salaryLimit)} ₽)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Кандидат</th><th>Канал</th><th class="num">Опыт</th><th class="num">Мест / 2г</th><th class="num">Желаемая ЗП</th><th>Статус</th><th>Причины отсева</th></tr></thead>
+          <tbody>${candHtml}</tbody>
+        </table></div>
+        <div class="alert alert-ok">Переносите отобранных кандидатов с hh.ru и Авито Работы сразу в Битрикс24 без дублей и платных API: <a href="https://keng147.github.io/b24-crm-helper/" target="_blank" rel="noopener"><b>открыть b24-crm-helper</b></a></div>`;
+
+      setExport(
+        'hh_prescreening_audit.csv',
+        ['Кандидат', 'Канал', 'Опыт мес', 'Мест за 2 года', 'Желаемая ЗП', 'Статус', 'Причины'],
+        res.candidates.map((c) => [c.name, c.channel, c.expMonths, c.jobs2y, c.desiredSalary, c.status, c.reasons.join(' | ')])
+      );
+    }
+
+    function renderNpd(res) {
+      const s = res.summary;
+      const rowsHtml = res.contractors
+        .map((c) => {
+          const badgeCls = c.riskLevel === 'red' ? 'badge-red' : c.riskLevel === 'amber' ? 'badge-amber' : 'badge-green';
+          const flagsHtml = c.flags.length
+            ? c.flags.map((f) => `<div class="err-line">${escHtml(f)}</div>`).join('')
+            : '<span class="badge badge-green">Рисков не выявлено</span>';
+          return `<tr>
+            <td>${escHtml(c.name)}</td>
+            <td class="mono">${escHtml(c.inn)}</td>
+            <td class="num">${c.payoutCount} (${c.maxStreak} мес.)</td>
+            <td class="num">${fmtMoney(c.totalSum)} ₽</td>
+            <td><span class="badge ${badgeCls}">${escHtml(c.riskLabel)}</span></td>
+            <td>${flagsHtml}</td>
+            <td class="num ${c.totalTaxRisk > 0 ? 'text-red' : 'text-green'}"><b>${fmtMoney(c.totalTaxRisk)} ₽</b></td>
+          </tr>`;
+        })
+        .join('');
+
+      resultEl.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi-card"><div class="kpi-label">Исполнителей / Выплат</div><div class="kpi-val">${s.contractorsCount} / ${s.payoutsCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Высокий / Средний риск</div><div class="kpi-val text-red">${s.highRiskCount} / ${s.medRiskCount}</div></div>
+          <div class="kpi-card"><div class="kpi-label">Риск НДФЛ 13% + Взносы 30%</div><div class="kpi-val text-red">${fmtMoney(s.totalTaxRisk)} ₽</div></div>
+          <div class="kpi-card"><div class="kpi-label">Всего выплат НПД</div><div class="kpi-val">${fmtMoney(s.totalPayouts)} ₽</div></div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Исполнитель</th><th>ИНН</th><th class="num">Выплат (подряд)</th><th class="num">Сумма, ₽</th><th>Риск</th><th>Критерии Приказа 40н и ФНС</th><th class="num">Риск доначисления (43%)</th></tr></thead>
+          <tbody>${rowsHtml || '<tr><td colspan="7">Выплаты самозанятым не найдены.</td></tr>'}</tbody>
+        </table></div>
+        <div class="alert alert-ok">Сравниваете налоговую нагрузку на 2027 год или распознаете сканы чеков/актов самозанятых по 152-ФЗ? <a href="https://keng147.github.io/usn-ausn-2027/" target="_blank" rel="noopener"><b>Открыть комплект УСН/АУСН 2027</b></a> · <a href="https://keng147.github.io/office-extensions/" target="_blank" rel="noopener"><b>Локальные PDF/OCR расширения</b></a></div>`;
+
+      setExport(
+        'npd_self_employed_audit.csv',
+        ['Исполнитель', 'ИНН', 'Выплат', 'Мес подряд', 'Сумма', 'Уровень риска', 'Флаги', 'Риск НДФЛ 13%', 'Риск взносы 30%', 'Итого доначисление'],
+        res.contractors.map((c) => [c.name, c.inn, c.payoutCount, c.maxStreak, c.totalSum, c.riskLabel, c.flags.join(' | '), c.ndfl13, c.vznosy30, c.totalTaxRisk])
+      );
+    }
+
     function runDemo(tool) {
       showError('');
       try {
@@ -1790,6 +2748,18 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
           renderRekvizity(analyzeRekvizity(parseCsvRows(DEMOS.rekvizity).rows));
         } else if (tool === 'upd') {
           renderUpd(analyzeUpdBank(parseCsvRows(DEMOS.upd_docs).rows, parseCsvRows(DEMOS.upd_bank).rows));
+        } else if (tool === '115fz') {
+          render115Fz(analyze115Fz(DEMOS.fz115));
+        } else if (tool === 'calls') {
+          const avgCheck = Number(document.getElementById('calls-avg-check').value || 45000);
+          const conversionPct = Number(document.getElementById('calls-conv').value || 20);
+          const slaMin = Number(document.getElementById('calls-sla').value || 15);
+          renderCalls(analyzeMissedCalls(parseCsvRows(DEMOS.calls).rows, { avgCheck, conversionPct, slaMin }));
+        } else if (tool === 'hh') {
+          const salaryCap = Number(document.getElementById('hh-salary-cap').value || 120000);
+          renderHh(analyzeHhResponses(parseCsvRows(DEMOS.hh).rows, { salaryCap }));
+        } else if (tool === 'npd') {
+          renderNpd(analyzeNpdRisks(parseCsvRows(DEMOS.npd).rows));
         }
       } catch (err) {
         showError(`Ошибка расчета: ${err.message}`);
@@ -1864,7 +2834,53 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
       renderUpd(analyzeUpdBank(dParsed.rows, bParsed.rows));
     });
 
-    // Initial deep-link routing (?tool=wb|direct|usn|avito|rekvizity|upd)
+    bindBtn('btn-run-115fz', async () => {
+      showError('');
+      const f = document.getElementById('fz115-file').files[0];
+      if (!f) return runDemo('115fz');
+      const u8 = await readFileAsUint8(f);
+      if (/\.txt$/i.test(f.name)) {
+        render115Fz(analyze115Fz(decodeTextBuffer(u8)));
+      } else {
+        const parsed = await parseTableInput(u8, f.name);
+        render115Fz(analyze115Fz(parsed.rows));
+      }
+    });
+
+    bindBtn('btn-run-calls', async () => {
+      showError('');
+      const f = document.getElementById('calls-file').files[0];
+      if (!f) return runDemo('calls');
+      const parsed = await parseTableInput(await readFileAsUint8(f), f.name);
+      const avgCheck = Number(document.getElementById('calls-avg-check').value || 45000);
+      const conversionPct = Number(document.getElementById('calls-conv').value || 20);
+      const slaMin = Number(document.getElementById('calls-sla').value || 15);
+      renderCalls(analyzeMissedCalls(parsed.rows, { avgCheck, conversionPct, slaMin }));
+    });
+
+    bindBtn('btn-run-hh', async () => {
+      showError('');
+      const f = document.getElementById('hh-file').files[0];
+      if (!f) return runDemo('hh');
+      const parsed = await parseTableInput(await readFileAsUint8(f), f.name);
+      const salaryCap = Number(document.getElementById('hh-salary-cap').value || 120000);
+      renderHh(analyzeHhResponses(parsed.rows, { salaryCap }));
+    });
+
+    bindBtn('btn-run-npd', async () => {
+      showError('');
+      const f = document.getElementById('npd-file').files[0];
+      if (!f) return runDemo('npd');
+      const u8 = await readFileAsUint8(f);
+      if (/\.txt$/i.test(f.name)) {
+        renderNpd(analyzeNpdRisks(decodeTextBuffer(u8)));
+      } else {
+        const parsed = await parseTableInput(u8, f.name);
+        renderNpd(analyzeNpdRisks(parsed.rows));
+      }
+    });
+
+    // Initial deep-link routing (?tool=wb|direct|usn|avito|rekvizity|upd|115fz|calls|hh|npd)
     const params = new URLSearchParams(window.location.search);
     const startTool = params.get('tool') || 'wb';
     activateTool(startTool, true);
@@ -1883,12 +2899,17 @@ OZ-THERMOS-01;800,00;60,00;0,00`,
     parseCsvRows,
     parseXlsxRows,
     parseTableInput,
+    parse1CClientBank,
     analyzeWbOzon,
     analyzeDirect,
     analyzeUsn2026,
     analyzeAvitoXml,
     analyzeRekvizity,
     analyzeUpdBank,
+    analyze115Fz,
+    analyzeMissedCalls,
+    analyzeHhResponses,
+    analyzeNpdRisks,
     DEMOS,
   };
 

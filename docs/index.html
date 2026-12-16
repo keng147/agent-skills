@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Онлайн-калькуляторы для бизнеса РФ: WB/Ozon, Директ, УСН 2026, Авито, ИНН, УПД</title>
-  <meta name="description" content="Бесплатные браузерные калькуляторы для предпринимателей и бухгалтеров: юнит-экономика WB/Ozon, аудит слива Яндекс Директа, УСН + НДС 2026, проверка файла Авито, реквизиты РФ и сверка УПД с банком. 100% локально в браузере без отправки файлов.">
+  <title>Онлайн-калькуляторы 10-в-1 для бизнеса РФ: WB/Ozon, Директ, УСН, Авито, ИНН, УПД, 115-ФЗ, звонки, hh.ru, НПД</title>
+  <meta name="description" content="Бесплатные браузерные калькуляторы 10-в-1 для предпринимателей, HR и бухгалтеров: WB/Ozon, Яндекс Директ, УСН/АУСН 2027, Авито, ИНН/БИК, УПД и банк, риски 115-ФЗ, пропущенные звонки, отклики hh.ru и самозанятые НПД. 100% локально в браузере без отправки файлов.">
   <style>
     :root {
       --bg: #0B111E;
@@ -291,14 +291,14 @@
       <div class="ext-links">
         <a class="btn-ext" href="https://chromewebstore.google.com/detail/djmjdcjcjkmnijmpipjmikdkobcbbpde" target="_blank" rel="noopener">Установить PDF 152-ФЗ (Chrome)</a>
         <a class="btn-ext" href="https://chromewebstore.google.com/detail/kmhdbepplopgipmngepmofpfaijooohf" target="_blank" rel="noopener">Установить OCR 152-ФЗ (Chrome)</a>
-        <a class="btn-ext secondary" href="https://github.com/keng147/agent-skills" target="_blank" rel="noopener">GitHub (19 скриптов)</a>
+        <a class="btn-ext secondary" href="https://github.com/keng147/agent-skills" target="_blank" rel="noopener">GitHub (47 скриптов)</a>
       </div>
     </div>
 
     <header>
-      <h1>Онлайн-калькуляторы для бизнеса РФ (без установки)</h1>
+      <h1>Онлайн-калькуляторы 10-в-1 для бизнеса РФ (без установки)</h1>
       <p class="lead">
-        Загрузите свой файл Excel (.xlsx), CSV или XML (UTF-8 и Windows-1251) и получите готовый расчет за 2 секунды.
+        10 бесплатных инструментов: загрузите свой файл Excel (.xlsx), CSV, TXT (1CClientBankExchange) или XML (UTF-8 и Windows-1251) и получите готовый расчет за 2 секунды.
         Или нажмите «Показать на демо-данных», чтобы сразу увидеть пример отчета и скачать его в Excel.
       </p>
     </header>
@@ -310,6 +310,10 @@
       <button class="tab-btn" role="tab" data-tool-tab="avito">4. Автозагрузка Авито</button>
       <button class="tab-btn" role="tab" data-tool-tab="rekvizity">5. Проверка ИНН / БИК / Р/С</button>
       <button class="tab-btn" role="tab" data-tool-tab="upd">6. Сверка УПД и банка</button>
+      <button class="tab-btn" role="tab" data-tool-tab="115fz">7. Риски 115-ФЗ</button>
+      <button class="tab-btn" role="tab" data-tool-tab="calls">8. Пропущенные звонки</button>
+      <button class="tab-btn" role="tab" data-tool-tab="hh">9. Отклики hh.ru</button>
+      <button class="tab-btn" role="tab" data-tool-tab="npd">10. Самозанятые (НПД)</button>
     </nav>
 
     <section class="card">
@@ -464,6 +468,102 @@
         <div class="actions">
           <button id="btn-run-upd" class="btn-primary">Сверить документы и банк</button>
           <button class="btn-ghost" data-run-demo="upd">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 7: 115-FZ -->
+      <div data-tool-panel="115fz" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Самоаудит банковской выписки по критериям 115-ФЗ и ЗСК ЦБ РФ</h2>
+            <p class="panel-desc">Проверяет выписку 1CClientBankExchange (kl_to_1c.txt) или CSV/XLSX: налоговую нагрузку (порог ЦБ 0.9% / 1.5%), транзитный коэффициент, снятие наличных и переводы на карты, дробление платежей 550 000 - 599 999 ₽ и зону ЗСК.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="fz115-file">Выписка банка (.txt kl_to_1c, .csv, .tsv, .xlsx)</label>
+            <input id="fz115-file" type="file" accept=".txt,.csv,.tsv,.xlsx">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-115fz" class="btn-primary">Проверить риски 115-ФЗ</button>
+          <button class="btn-ghost" data-run-demo="115fz">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 8: Missed Calls -->
+      <div data-tool-panel="calls" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Аудит пропущенных звонков АТС и потерь выручки</h2>
+            <p class="panel-desc">Разбирает выгрузки Mango, Sipuni, МегаФон и Битрикс24: находит необработанные пропущенные, фейковые короткие перезвоны (&lt;5 сек), просрочку SLA, упущенную выручку и статистику по менеджерам.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="calls-file">Выгрузка звонков АТС (.csv, .tsv, .xlsx)</label>
+            <input id="calls-file" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="calls-avg-check">Средний чек (руб.)</label>
+            <input id="calls-avg-check" type="number" value="45000" min="0" step="1000">
+          </div>
+          <div class="field">
+            <label for="calls-conv">Конверсия (%)</label>
+            <input id="calls-conv" type="number" value="20" min="0" max="100" step="1">
+          </div>
+          <div class="field">
+            <label for="calls-sla">SLA перезвона (мин)</label>
+            <input id="calls-sla" type="number" value="15" min="1" max="1440" step="1">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-calls" class="btn-primary">Проверить звонки</button>
+          <button class="btn-ghost" data-run-demo="calls">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 9: hh.ru Responses -->
+      <div data-tool-panel="hh" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Прескрининг откликов hh.ru и Авито Работы</h2>
+            <p class="panel-desc">Отсеивает дубли CRM, «летунов» (&gt;=3 мест за 2 года) и завышенные ожидания ЗП (&gt;15% выше потолка) до оплаты контактов, считает экономию и CPH по каналам.</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="hh-file">Выгрузка откликов (.csv, .tsv, .xlsx)</label>
+            <input id="hh-file" type="file" accept=".csv,.tsv,.xlsx">
+          </div>
+          <div class="field">
+            <label for="hh-salary-cap">Потолок ЗП вакансии (руб.)</label>
+            <input id="hh-salary-cap" type="number" value="120000" min="0" step="5000">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-hh" class="btn-primary">Проверить отклики</button>
+          <button class="btn-ghost" data-run-demo="hh">Показать на демо-данных</button>
+        </div>
+      </div>
+
+      <!-- Panel 10: Self-employed NPD -->
+      <div data-tool-panel="npd" hidden>
+        <div class="panel-head">
+          <div>
+            <h2>Аудит выплат самозанятым (НПД): риски Приказа 40н и ФНС</h2>
+            <p class="panel-desc">Проверяет реестр выплат (CSV/XLSX) или выписку kl_to_1c.txt: лимит 2 400 000 ₽, регулярность &gt;=3 мес. подряд, фиксированные суммы, выплаты в дни зарплаты, отсутствие чека и риск доначисления (НДФЛ 13% + взносы 30%).</p>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="field">
+            <label for="npd-file">Реестр выплат НПД или kl_to_1c.txt (.csv, .tsv, .xlsx, .txt)</label>
+            <input id="npd-file" type="file" accept=".csv,.tsv,.xlsx,.txt">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="btn-run-npd" class="btn-primary">Проверить риски НПД</button>
+          <button class="btn-ghost" data-run-demo="npd">Показать на демо-данных</button>
         </div>
       </div>
     </section>
